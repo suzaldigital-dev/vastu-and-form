@@ -563,12 +563,12 @@ export function AppProvider({ children }) {
 
       // The Auth trigger cannot see the plain password, so the admin-visible
       // copy is stored here on the user's own profile row.
-      const { error: passwordError } = await supabase
+      const { error: passwordStoreError } = await supabase
         .from('users')
         .update({ password_plain: password })
         .eq('id', userId);
-      if (passwordError) {
-        console.warn('Vastu & Form: could not store the admin-visible password.', passwordError.message);
+      if (passwordStoreError) {
+        console.warn('Vastu & Form: could not store the admin-visible password.', passwordStoreError.message);
       }
 
       await logActivity(
