@@ -36,7 +36,8 @@ export async function sha256Hex(value) {
 }
 
 /**
- * Salted SHA-256 as requested for the zero-backend build. The static pepper
+ * Salted SHA-256 for the LocalStorage fallback / unit tests. Production auth
+ * runs through Supabase Auth. The static pepper
  * prevents a rainbow-table lookup against the random per-user salt.
  */
 export async function hashPassword(password, salt) {

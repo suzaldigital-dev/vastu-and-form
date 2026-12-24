@@ -21,7 +21,7 @@ export default function ReportModal({ open, onClose, target }) {
     }
   }, [open, target?.id]);
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
     setError('');
     if (!REPORT_REASONS.includes(reason)) {
@@ -37,7 +37,7 @@ export default function ReportModal({ open, onClose, target }) {
       return;
     }
     try {
-      submitReport({
+      await submitReport({
         targetType: target.type,
         targetId: target.id,
         targetLabel: target.label,

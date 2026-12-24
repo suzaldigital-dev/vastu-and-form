@@ -218,7 +218,7 @@ export default function Inquiry() {
 
     setBusy(true);
     try {
-      const inquiry = addInquiry(payload);
+      const inquiry = await addInquiry(payload);
       notify(`Your brief has been sent to ${selectedDesigner.studio}.`);
       navigate(`/client-dashboard?inquiry=${encodeURIComponent(inquiry.id)}`);
     } catch (error) {

@@ -264,6 +264,7 @@ export default function AdminPanel() {
     reviews,
     reports,
     activityLogs,
+    siteVisits = [],
   } = db;
 
   const [tab, setTab] = useState('overview');
@@ -362,21 +363,21 @@ export default function AdminPanel() {
     setUserAction({ type, user: target });
   }
 
-  function handleConfirmUserAction() {
+  async function handleConfirmUserAction() {
     if (!userAction) return;
     const { type, user: target } = userAction;
     try {
       if (type === 'delete') {
-        adminDeleteUser(target.id);
+        await adminDeleteUser(target.id);
         notify(`${target.name}'s account and related records have been deleted.`);
       } else if (type === 'upgrade') {
-        adminUpgradeToMediator(target.id);
+        await adminUpgradeToMediator(target.id);
         notify(
-          `${target.name} is now a mediator. Ask them to sign in again and complete their studio profile.`,
+          `${target.name} is now a mediator. Their desk updates live — ask them to complete their studio profile.`,
         );
       } else {
         const nextStatus = type === 'suspend' ? 'suspended' : 'active';
-        adminSetUserStatus(target.id, nextStatus);
+        await adminSetUserStatus(target.id, nextStatus);
         notify(
           nextStatus === 'suspended'
             ? `${target.name}'s account has been suspended.`
@@ -440,10 +441,10 @@ export default function AdminPanel() {
       .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
   }, [projects, designerById, projectQuery, projectStatus]);
 
-  function handleProjectStatus(project, nextStatus) {
+  async function handleProjectStatus(project, nextStatus) {
     if (project.status === nextStatus) return;
     try {
-      adminSetProjectStatus(project.id, nextStatus);
+      await adminSetProjectStatus(project.id, nextStatus);
       const labels = {
         published: 'published',
         flagged: 'flagged for review',
@@ -472,7 +473,7 @@ export default function AdminPanel() {
   );
 
   async function handleResolveReport(reportId, resolution, note) {
-    adminResolveReport(reportId, resolution, note);
+    await adminResolveReport(reportId, resolution, note);
     notify(resolution === 'resolved' ? 'Report marked as resolved.' : 'Report dismissed.');
   }
 
@@ -531,7 +532,7 @@ export default function AdminPanel() {
       <section className="border-b border-line bg-stone-50">
         <div className="shell py-8 sm:py-10">
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-            <p className="eyebrow text-ink-muted">Portal KPIs · live from the local datastore</p>
+            <p className="eyebrow text-ink-muted">Portal KPIs · live from Supabase</p>
             <p className="font-sans text-[10.5px] text-ink-muted">
               {formatDateTime(new Date().toISOString())}
             </p>
@@ -672,11 +673,12 @@ export default function AdminPanel() {
                         );
                       })}
                     </div>
-                    <div className="mt-8 grid grid-cols-3 gap-px border border-line bg-line">
+                    <div className="mt-8 grid grid-cols-2 gap-px border border-line bg-line sm:grid-cols-4">
                       {[
                         { label: 'Converted briefs', value: `${convertedInquiries.length}`, note: 'Reached Accepted' },
                         { label: 'Average rating', value: averageRating, note: `${reviews.length} published reviews` },
                         { label: 'Suspended accounts', value: String(suspendedUsers), note: `${users.length} total accounts` },
+                        { label: 'Site visits', value: String(siteVisits.length), note: 'Recent tracked page visits' },
                       ].map((item) => (
                         <div key={item.label} className="bg-stone-50 px-4 py-4">
                           <p className="font-sans text-[8.5px] font-semibold uppercase tracking-editorial text-ink-muted">

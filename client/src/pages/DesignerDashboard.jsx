@@ -488,7 +488,7 @@ function ProfileForm({ profile, onSave }) {
     setError('');
     setBusy(true);
     try {
-      onSave({
+      await onSave({
         ...form,
         specializations: form.specializations,
         styles: form.styles,
@@ -991,9 +991,9 @@ export default function DesignerDashboard() {
     setSearchParams(next, { replace: true });
   }
 
-  function handleSendMessage(inquiryId, body) {
+  async function handleSendMessage(inquiryId, body) {
     try {
-      const result = sendInquiryMessage(inquiryId, body);
+      const result = await sendInquiryMessage(inquiryId, body);
       if (result?.status && result.status !== activeInquiry?.status) {
         notify('Reply sent. The inquiry is now marked as Responded.');
       } else {
@@ -1006,9 +1006,9 @@ export default function DesignerDashboard() {
     }
   }
 
-  function handleStatusChange(inquiry, nextStatus, note) {
+  async function handleStatusChange(inquiry, nextStatus, note) {
     try {
-      updateInquiryStatus(inquiry.id, nextStatus, note);
+      await updateInquiryStatus(inquiry.id, nextStatus, note);
       const messages = {
         Responded: 'Inquiry marked as Responded.',
         Accepted: 'Inquiry accepted. The client can see that you would like to take this project forward.',
@@ -1020,30 +1020,30 @@ export default function DesignerDashboard() {
     }
   }
 
-  function handleConfirmClose() {
+  async function handleConfirmClose() {
     if (!closeTarget) return;
-    handleStatusChange(closeTarget, 'Closed', 'Closed by the studio.');
+    await handleStatusChange(closeTarget, 'Closed', 'Closed by the studio.');
     setCloseTarget(null);
   }
 
-  function handleAddProject(payload) {
-    addProject(profile.id, payload);
-    notify(`“${payload.title}” is now published on your portfolio.`);
+  async function handleAddProject(payload) {
+    await addProject(profile.id, payload);
+    notify(`"${payload.title}" is now published on your portfolio.`);
   }
 
-  function handleConfirmDelete() {
+  async function handleConfirmDelete() {
     if (!deleteTarget) return;
     try {
-      deleteProject(deleteTarget.id);
-      notify(`“${deleteTarget.title}” has been removed from your portfolio.`);
+      await deleteProject(deleteTarget.id);
+      notify(`"${deleteTarget.title}" has been removed from your portfolio.`);
     } catch (error) {
       notify(error.message || 'The project could not be removed.', 'error');
     }
     setDeleteTarget(null);
   }
 
-  function handleSaveProfile(payload) {
-    updateDesignerProfile(profile.id, payload);
+  async function handleSaveProfile(payload) {
+    await updateDesignerProfile(profile.id, payload);
     notify('Studio profile saved. Your public page has been updated.');
   }
 

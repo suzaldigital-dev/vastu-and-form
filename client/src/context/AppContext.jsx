@@ -1,25 +1,21 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import {
   INQUIRY_STATUSES,
   REPORT_REASONS,
   ROLE_HOME,
-  SESSION_TTL_MS,
   SPECIALIZATION_OPTIONS,
-  STORAGE_KEYS,
   STYLES,
   EXPERTISE_OPTIONS,
   CITIES,
 } from '../lib/constants';
 import {
-  hashPassword,
-  randomHex,
   randomId,
   safeRedirect,
   sanitizeEmail,
   sanitizeMultiline,
   sanitizePhone,
   sanitizeText,
-  verifyPassword,
 } from '../lib/security';
 import {
   isValidEmail,
@@ -32,32 +28,43 @@ import {
   validatePassword,
   validateProjectPayload,
 } from '../lib/validators';
-import { createSeedDatabase, DB_VERSION } from '../data/seed';
+import { isSupabaseConfigured, supabase } from '../lib/supabaseClient';
+import {
+  EMPTY_DATABASE,
+  inquiryToRow,
+  listingToRow,
+  projectToRow,
+  reportToRow,
+  reviewToRow,
+  snapshotFromRows,
+  userFromRow,
+} from '../lib/supabaseMappers';
 
 const AppContext = createContext(null);
 
 const DEFAULT_STUDIO_IMAGE =
   'https://images.unsplash.com/photo-1487958449943-2429e8be8625?auto=format&fit=crop&w=1200&q=80';
 
-function isValidDatabase(value) {
-  return Boolean(
-    value &&
-      value.version === DB_VERSION &&
-      Array.isArray(value.users) &&
-      Array.isArray(value.designers) &&
-      Array.isArray(value.projects) &&
-      Array.isArray(value.reviews) &&
-      Array.isArray(value.inquiries) &&
-      Array.isArray(value.reports) &&
-      Array.isArray(value.activityLogs),
-  );
+const REALTIME_TABLES = [
+  'users',
+  'listings',
+  'projects',
+  'inquiries',
+  'reviews',
+  'reports',
+  'activity_logs',
+  'site_visits',
+];
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isUuid(value) {
+  return typeof value === 'string' && UUID_PATTERN.test(value);
 }
 
 /**
  * Builds the studio profile for a client who has just been manually upgraded
- * to mediator by the administrator. All values satisfy the same validation
- * rules as the public Studio profile editor, so the mediator can edit and save
- * the profile immediately.
+ * to mediator by the administrator.
  */
 function buildMediatorProfile(account, designerId, now) {
   const firstName = (account.name || 'New').split(/\s+/)[0];
@@ -102,47 +109,6 @@ function buildMediatorProfile(account, designerId, now) {
   };
 }
 
-function readJson(key) {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeJson(key, value) {
-  try {
-    if (value === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Storage can be unavailable in private mode or full; the app keeps working in memory.
-  }
-}
-
-function publicUser(account) {
-  if (!account) return null;
-  const { passwordHash, salt, ...safe } = account;
-  void passwordHash;
-  void salt;
-  return safe;
-}
-
-function withLog(database, actor, action, targetType, targetLabel) {
-  return [
-    {
-      id: randomId('log'),
-      actorId: actor?.id || 'system',
-      actorName: actor?.name || 'System',
-      action,
-      targetType,
-      targetLabel,
-      createdAt: new Date().toISOString(),
-    },
-    ...database.activityLogs,
-  ];
-}
-
 function defaultStatusNote(status) {
   switch (status) {
     case 'Pending':
@@ -158,12 +124,56 @@ function defaultStatusNote(status) {
   }
 }
 
+async function fetchProfile(userId) {
+  if (!supabase || !isUuid(userId)) return null;
+  const { data, error } = await supabase.from('users').select('*').eq('id', userId).maybeSingle();
+  if (error) throw error;
+  return userFromRow(data);
+}
+
+async function fetchSnapshot() {
+  if (!supabase) return EMPTY_DATABASE;
+  const results = await Promise.all([
+    supabase.from('users').select('*').order('created_at', { ascending: false }),
+    supabase.from('listings').select('*').order('created_at', { ascending: false }),
+    supabase.from('projects').select('*').order('created_at', { ascending: false }),
+    supabase.from('reviews').select('*').order('created_at', { ascending: false }),
+    supabase.from('inquiries').select('*').order('created_at', { ascending: false }),
+    supabase.from('reports').select('*').order('created_at', { ascending: false }),
+    supabase.from('activity_logs').select('*').order('created_at', { ascending: false }).limit(500),
+    supabase.from('site_visits').select('*').order('created_at', { ascending: false }).limit(2000),
+  ]);
+
+  const failed = results.find((result) => result.error);
+  if (failed) throw failed.error;
+
+  const [users, listings, projects, reviews, inquiries, reports, activityLogs, siteVisits] = results.map(
+    (result) => result.data || [],
+  );
+
+  return snapshotFromRows({
+    users,
+    listings,
+    projects,
+    reviews,
+    inquiries,
+    reports,
+    activityLogs,
+    siteVisits,
+  });
+}
+
 export function AppProvider({ children }) {
+  const location = useLocation();
   const [db, setDb] = useState(null);
-  const [session, setSession] = useState(null);
+  const [authUserId, setAuthUserId] = useState(null);
   const [ready, setReady] = useState(false);
   const [toast, setToast] = useState(null);
   const toastTimer = useRef(null);
+  const refreshSeq = useRef(0);
+  const refreshTimer = useRef(null);
+  const channelRef = useRef(null);
+  const lastVisitRef = useRef('');
 
   const notify = useCallback((message, tone = 'success') => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -179,78 +189,159 @@ export function AppProvider({ children }) {
   useEffect(
     () => () => {
       if (toastTimer.current) clearTimeout(toastTimer.current);
+      if (refreshTimer.current) clearTimeout(refreshTimer.current);
     },
     [],
   );
 
-  // Boot: hydrate from LocalStorage or create a fresh seeded database.
+  const refreshDb = useCallback(async () => {
+    if (!supabase) return;
+    const seq = refreshSeq.current + 1;
+    refreshSeq.current = seq;
+    try {
+      const snapshot = await fetchSnapshot();
+      if (seq === refreshSeq.current) setDb(snapshot);
+    } catch (error) {
+      console.error('Vastu & Form: could not sync portal data.', error?.message || error);
+    }
+  }, []);
+
+  const scheduleRefresh = useCallback(() => {
+    if (refreshTimer.current) clearTimeout(refreshTimer.current);
+    refreshTimer.current = setTimeout(() => {
+      refreshTimer.current = null;
+      refreshDb();
+    }, 120);
+  }, [refreshDb]);
+
+  const subscribeRealtime = useCallback(() => {
+    if (!supabase) return;
+    if (channelRef.current) {
+      supabase.removeChannel(channelRef.current);
+      channelRef.current = null;
+    }
+    const channel = supabase.channel('vf-portal-realtime');
+    REALTIME_TABLES.forEach((table) => {
+      channel.on('postgres_changes', { event: '*', schema: 'public', table }, scheduleRefresh);
+    });
+    channel.subscribe();
+    channelRef.current = channel;
+  }, [scheduleRefresh]);
+
+  const logActivity = useCallback(async (actor, action, targetType, targetLabel) => {
+    if (!supabase) return;
+    try {
+      await supabase.from('activity_logs').insert({
+        id: randomId('log'),
+        actor_id: actor?.id && isUuid(actor.id) ? actor.id : null,
+        actor_name: actor?.name || 'System',
+        action,
+        target_type: targetType,
+        target_label: targetLabel,
+      });
+    } catch (error) {
+      console.warn('Vastu & Form: activity log failed.', error?.message || error);
+    }
+  }, []);
+
+  // Boot: connect to Supabase, restore the auth session, hydrate and subscribe.
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      let stored = readJson(STORAGE_KEYS.db);
-      if (!isValidDatabase(stored)) {
-        stored = await createSeedDatabase();
-      }
+    let authSubscription = null;
 
-      let storedSession = readJson(STORAGE_KEYS.session);
-      if (storedSession) {
-        const account = stored.users.find((item) => item.id === storedSession.userId);
-        const valid =
-          account &&
-          account.status === 'active' &&
-          storedSession.token &&
-          Number(storedSession.expiresAt) > Date.now();
-        if (!valid) {
-          storedSession = null;
-          writeJson(STORAGE_KEYS.session, null);
+    try {
+      // Remove legacy browser-only database/session left by older builds.
+      localStorage.removeItem('vf_db_v1');
+      localStorage.removeItem('vf_session_v1');
+    } catch {
+      // Storage may be unavailable in private mode.
+    }
+
+    if (!isSupabaseConfigured) {
+      setDb(EMPTY_DATABASE);
+      setAuthUserId(null);
+      setReady(true);
+      return undefined;
+    }
+
+    (async () => {
+      const { data } = await supabase.auth.getSession();
+      let uid = data?.session?.user?.id || null;
+
+      if (uid) {
+        try {
+          const profile = await fetchProfile(uid);
+          if (!profile || profile.status !== 'active') {
+            await supabase.auth.signOut();
+            uid = null;
+          }
+        } catch (error) {
+          console.error('Vastu & Form: profile check failed.', error?.message || error);
+          uid = null;
         }
       }
+
+      const snapshot = await fetchSnapshot().catch((error) => {
+        console.error('Vastu & Form: initial sync failed.', error?.message || error);
+        return EMPTY_DATABASE;
+      });
 
       if (cancelled) return;
-      setDb(stored);
-      setSession(storedSession);
+      setDb(snapshot);
+      setAuthUserId(uid);
       setReady(true);
+      subscribeRealtime();
+
+      const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+        if (!['SIGNED_IN', 'SIGNED_OUT', 'USER_UPDATED'].includes(event)) return;
+        // Defer Supabase calls so we never deadlock the auth callback.
+        window.setTimeout(async () => {
+          if (cancelled) return;
+          const nextUid = session?.user?.id || null;
+          if (nextUid) {
+            try {
+              const profile = await fetchProfile(nextUid);
+              if (!profile || profile.status !== 'active') {
+                await supabase.auth.signOut();
+                if (cancelled) return;
+                setAuthUserId(null);
+                await refreshDb();
+                return;
+              }
+            } catch (error) {
+              console.error('Vastu & Form: auth profile refresh failed.', error?.message || error);
+              return;
+            }
+          }
+          if (cancelled) return;
+          setAuthUserId(nextUid);
+          await refreshDb();
+          if (!cancelled) subscribeRealtime();
+        }, 0);
+      });
+      authSubscription = listener?.subscription || null;
     })();
+
     return () => {
       cancelled = true;
+      if (authSubscription) authSubscription.unsubscribe();
+      if (refreshTimer.current) {
+        clearTimeout(refreshTimer.current);
+        refreshTimer.current = null;
+      }
+      if (channelRef.current && supabase) {
+        supabase.removeChannel(channelRef.current);
+        channelRef.current = null;
+      }
     };
-  }, []);
-
-  // Persist database changes.
-  useEffect(() => {
-    if (!ready || !db) return;
-    writeJson(STORAGE_KEYS.db, db);
-  }, [db, ready]);
-
-  // Cross-tab synchronisation for data and session.
-  useEffect(() => {
-    function handleStorage(event) {
-      if (event.key === STORAGE_KEYS.db && event.newValue) {
-        try {
-          const next = JSON.parse(event.newValue);
-          if (isValidDatabase(next)) setDb(next);
-        } catch {
-          // Ignore malformed writes from other tabs.
-        }
-      }
-      if (event.key === STORAGE_KEYS.session) {
-        try {
-          setSession(event.newValue ? JSON.parse(event.newValue) : null);
-        } catch {
-          setSession(null);
-        }
-      }
-    }
-    window.addEventListener('storage', handleStorage);
-    return () => window.removeEventListener('storage', handleStorage);
-  }, []);
+  }, [refreshDb, subscribeRealtime]);
 
   const account = useMemo(() => {
-    if (!db || !session) return null;
-    return db.users.find((item) => item.id === session.userId) || null;
-  }, [db, session]);
+    if (!db || !authUserId) return null;
+    return db.users.find((item) => item.id === authUserId) || null;
+  }, [db, authUserId]);
 
-  const user = useMemo(() => publicUser(account), [account]);
+  const user = account;
 
   const designerProfile = useMemo(() => {
     if (!db || !account || account.role !== 'mediator') return null;
@@ -258,146 +349,224 @@ export function AppProvider({ children }) {
   }, [db, account]);
 
   const endSession = useCallback(
-    (message, tone = 'info') => {
-      writeJson(STORAGE_KEYS.session, null);
-      setSession(null);
+    async (message, tone = 'info') => {
+      if (supabase) {
+        try {
+          await supabase.auth.signOut();
+        } catch {
+          // Ignore network errors while clearing the local session.
+        }
+      }
+      setAuthUserId(null);
+      if (supabase) await refreshDb();
       if (message) notify(message, tone);
     },
-    [notify],
+    [notify, refreshDb],
   );
 
-  // Session expiry and account status checks (runs on changes and every 30s).
+  // Signed-in account removed or suspended by the administrator.
   useEffect(() => {
-    if (!ready || !db || !session) return undefined;
+    if (!ready || !isSupabaseConfigured || !authUserId || !db) return undefined;
+    if (account && account.status === 'active') return undefined;
 
-    function validate() {
-      const current = db.users.find((item) => item.id === session.userId);
-      if (!current) {
+    let cancelled = false;
+    (async () => {
+      let profile = null;
+      try {
+        profile = await fetchProfile(authUserId);
+      } catch {
+        return;
+      }
+      if (cancelled) return;
+      if (!profile) {
         endSession('This account is no longer available. Please sign in again.', 'error');
         return;
       }
-      if (current.status !== 'active') {
+      if (profile.status !== 'active') {
         endSession('Your account has been suspended. Contact the administrator.', 'error');
-        return;
       }
-      if (!session.expiresAt || Number(session.expiresAt) <= Date.now()) {
-        endSession('Your session expired for security. Please sign in again.', 'info');
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, authUserId, db, account, endSession]);
+
+  // Track anonymous and signed-in page visits in Supabase.
+  useEffect(() => {
+    if (!ready || !supabase) return;
+    const path = location.pathname || '/';
+    const key = `${path}|${authUserId || 'anon'}`;
+    if (lastVisitRef.current === key) return;
+    lastVisitRef.current = key;
+
+    let visitorId = '';
+    try {
+      visitorId = localStorage.getItem('vf_visitor_v1') || '';
+      if (!visitorId) {
+        visitorId = randomId('v');
+        localStorage.setItem('vf_visitor_v1', visitorId);
       }
+    } catch {
+      visitorId = randomId('v');
     }
 
-    validate();
-    const timer = setInterval(validate, 30000);
-    return () => clearInterval(timer);
-  }, [ready, db, session, endSession]);
+    Promise.resolve(
+      supabase.from('site_visits').insert({
+        path: path.slice(0, 200),
+        user_id: isUuid(authUserId) ? authUserId : null,
+        visitor_id: visitorId,
+      }),
+    ).catch(() => {});
+  }, [location.pathname, ready, authUserId]);
 
   // ---------- Authentication ----------
 
   const login = useCallback(
     async ({ email, password }) => {
-      if (!db) return { ok: false, error: 'The portal is still loading. Please try again.' };
+      if (!isSupabaseConfigured || !supabase) {
+        return { ok: false, error: 'The portal backend is not configured yet. Please try again shortly.' };
+      }
       const cleanEmail = sanitizeEmail(email);
       if (!isValidEmail(cleanEmail)) return { ok: false, error: 'Enter a valid email address.' };
       if (!password) return { ok: false, error: 'Enter your password.' };
 
-      const found = db.users.find((item) => item.email.toLowerCase() === cleanEmail);
-      if (!found) return { ok: false, error: 'Email or password is incorrect.' };
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: cleanEmail,
+        password: String(password),
+      });
+      if (error || !data?.user) {
+        return { ok: false, error: 'Email or password is incorrect.' };
+      }
 
-      const passwordOk = await verifyPassword(password, found.salt, found.passwordHash);
-      if (!passwordOk) return { ok: false, error: 'Email or password is incorrect.' };
-
-      if (found.status !== 'active') {
+      let profile;
+      try {
+        profile = await fetchProfile(data.user.id);
+      } catch {
+        profile = null;
+      }
+      if (!profile) {
+        await supabase.auth.signOut();
+        return {
+          ok: false,
+          error: 'This account is no longer available. Please contact the administrator.',
+        };
+      }
+      if (profile.status !== 'active') {
+        await supabase.auth.signOut();
         return { ok: false, error: 'This account has been suspended by the administrator.' };
       }
 
-      const nextSession = {
-        userId: found.id,
-        token: randomHex(32),
-        issuedAt: Date.now(),
-        expiresAt: Date.now() + SESSION_TTL_MS,
-      };
-      writeJson(STORAGE_KEYS.session, nextSession);
-      setSession(nextSession);
-      notify(`Welcome back, ${found.name.split(' ')[0]}.`);
-      return { ok: true, user: publicUser(found) };
+      await supabase
+        .from('users')
+        .update({ last_login_at: new Date().toISOString() })
+        .eq('id', profile.id);
+
+      setAuthUserId(profile.id);
+      await refreshDb();
+      notify(`Welcome back, ${profile.name.split(' ')[0]}.`);
+      return { ok: true, user: profile };
     },
-    [db, notify],
+    [notify, refreshDb],
   );
 
   const register = useCallback(
     async (payload) => {
-      if (!db) return { ok: false, error: 'The portal is still loading. Please try again.' };
+      if (!isSupabaseConfigured || !supabase) {
+        return { ok: false, error: 'The portal backend is not configured yet. Please try again shortly.' };
+      }
 
-      // Signup is strictly client-only. Any role, studio or invite-code field in
-      // the payload is ignored; mediator access is granted only by an admin.
+      // Signup is strictly client-only. Any role, studio or invite-code field
+      // in the payload is ignored; the database trigger always assigns 'client'
+      // and mediator access is granted only by an administrator.
       const name = sanitizeText(payload.name, 60);
       const email = sanitizeEmail(payload.email);
       const phone = sanitizePhone(payload.phone);
       const city = CITIES.includes(payload.city) ? payload.city : '';
       const password = String(payload.password ?? '');
 
-      if (!isValidName(name)) return { ok: false, error: 'Enter your full name using letters only (2–60 characters).' };
+      if (!isValidName(name)) {
+        return { ok: false, error: 'Enter your full name using letters only (2–60 characters).' };
+      }
       if (!isValidEmail(email)) return { ok: false, error: 'Enter a valid email address.' };
       const passwordError = validatePassword(password);
       if (passwordError) return { ok: false, error: passwordError };
       if (!isValidPhone(phone)) return { ok: false, error: 'Enter a valid 10-digit Indian mobile number.' };
       if (!city) return { ok: false, error: 'Choose your city.' };
-      if (db.users.some((item) => item.email.toLowerCase() === email)) {
-        return { ok: false, error: 'An account already exists for this email. Try signing in instead.' };
+
+      const { data, error } = await supabase.auth.signUp({
+        email,
+        password,
+        options: {
+          data: { name, phone, city },
+        },
+      });
+
+      if (error) {
+        const message = String(error.message || '').toLowerCase();
+        if (message.includes('already') || message.includes('registered') || message.includes('exists')) {
+          return { ok: false, error: 'An account already exists for this email. Try signing in instead.' };
+        }
+        return { ok: false, error: error.message || 'The account could not be created. Please try again.' };
       }
 
-      const salt = randomHex(16);
-      const passwordHash = await hashPassword(password, salt);
-      const now = new Date().toISOString();
-      const userId = randomId('u');
+      if (!data?.user) {
+        return { ok: false, error: 'The account could not be created. Please try again.' };
+      }
 
-      const newUser = {
-        id: userId,
+      if (!data.session) {
+        return {
+          ok: false,
+          error: 'Your account was created. Please confirm your email address before signing in.',
+        };
+      }
+
+      const userId = data.user.id;
+      let profile = null;
+      for (let attempt = 0; attempt < 8 && !profile; attempt += 1) {
+        try {
+          profile = await fetchProfile(userId);
+        } catch {
+          profile = null;
+        }
+        if (!profile) await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+
+      if (!profile) {
+        const { data: inserted, error: insertError } = await supabase
+          .from('users')
+          .insert({ id: userId, name, email, phone, city, role: 'client', status: 'active' })
+          .select('*')
+          .single();
+        if (!insertError && inserted) profile = userFromRow(inserted);
+      }
+
+      if (!profile) {
+        await supabase.auth.signOut();
+        return {
+          ok: false,
+          error: 'Your sign-in worked but your profile could not be loaded. Please try signing in again.',
+        };
+      }
+
+      await logActivity(
+        { id: userId, name },
+        'Registered a new client account.',
+        'user',
         name,
-        email,
-        role: 'client',
-        status: 'active',
-        phone,
-        city,
-        savedDesigners: [],
-        salt,
-        passwordHash,
-        createdAt: now,
-      };
+      );
 
-      setDb((previous) => ({
-        ...previous,
-        users: [...previous.users, newUser],
-        activityLogs: [
-          {
-            id: randomId('log'),
-            actorId: userId,
-            actorName: name,
-            action: 'Registered a new client account.',
-            targetType: 'user',
-            targetLabel: name,
-            createdAt: now,
-          },
-          ...previous.activityLogs,
-        ],
-      }));
-
-      const nextSession = {
-        userId,
-        token: randomHex(32),
-        issuedAt: Date.now(),
-        expiresAt: Date.now() + SESSION_TTL_MS,
-      };
-      writeJson(STORAGE_KEYS.session, nextSession);
-      setSession(nextSession);
+      setAuthUserId(userId);
+      await refreshDb();
       notify('Your account has been created.');
-      return { ok: true, user: publicUser(newUser) };
+      return { ok: true, user: profile };
     },
-    [db, notify],
+    [logActivity, notify, refreshDb],
   );
 
   const logout = useCallback(
     (message = 'You have been signed out securely.') => {
-      endSession(message, 'info');
+      return endSession(message, 'info');
     },
     [endSession],
   );
@@ -405,7 +574,7 @@ export function AppProvider({ children }) {
   // ---------- Client actions ----------
 
   const toggleSaved = useCallback(
-    (designerId) => {
+    async (designerId) => {
       if (!account || account.role !== 'client') {
         return { ok: false, error: 'Sign in as a client to save studios.' };
       }
@@ -413,27 +582,25 @@ export function AppProvider({ children }) {
         return { ok: false, error: 'That studio is no longer listed.' };
       }
       const alreadySaved = (account.savedDesigners || []).includes(designerId);
-      setDb((previous) => ({
-        ...previous,
-        users: previous.users.map((item) => {
-          if (item.id !== account.id) return item;
-          const current = item.savedDesigners || [];
-          return {
-            ...item,
-            savedDesigners: alreadySaved
-              ? current.filter((id) => id !== designerId)
-              : [...current, designerId],
-          };
-        }),
-      }));
+      const nextSaved = alreadySaved
+        ? (account.savedDesigners || []).filter((id) => id !== designerId)
+        : [...(account.savedDesigners || []), designerId];
+
+      const { error } = await supabase
+        .from('users')
+        .update({ saved_designers: nextSaved })
+        .eq('id', account.id);
+      if (error) throw new Error(error.message || 'Your saved list could not be updated.');
+
+      await refreshDb();
       notify(alreadySaved ? 'Studio removed from your saved list.' : 'Studio saved to your list.');
       return { ok: true, saved: !alreadySaved };
     },
-    [account, db, notify],
+    [account, db, notify, refreshDb],
   );
 
   const addInquiry = useCallback(
-    (payload) => {
+    async (payload) => {
       if (!account || account.role !== 'client' || account.status !== 'active') {
         throw new Error('Only signed-in clients can send a project brief.');
       }
@@ -479,24 +646,23 @@ export function AppProvider({ children }) {
         ],
       };
 
-      setDb((previous) => ({
-        ...previous,
-        inquiries: [inquiry, ...previous.inquiries],
-        activityLogs: withLog(
-          previous,
-          { id: account.id, name: clientName },
-          `Sent a new project brief to ${designer.studio}.`,
-          'inquiry',
-          `${inquiry.projectType} — ${designer.studio}`,
-        ),
-      }));
+      const { error } = await supabase.from('inquiries').insert(inquiryToRow(inquiry));
+      if (error) throw new Error(error.message || 'The brief could not be sent. Please try again.');
+
+      await logActivity(
+        { id: account.id, name: clientName },
+        `Sent a new project brief to ${designer.studio}.`,
+        'inquiry',
+        `${inquiry.projectType} — ${designer.studio}`,
+      );
+      await refreshDb();
       return inquiry;
     },
-    [account, db],
+    [account, db, logActivity, refreshDb],
   );
 
   const sendInquiryMessage = useCallback(
-    (inquiryId, rawBody) => {
+    async (inquiryId, rawBody) => {
       if (!account || account.status !== 'active') throw new Error('Your session is no longer active.');
       const inquiry = db.inquiries.find((item) => item.id === inquiryId);
       if (!inquiry) throw new Error('Inquiry not found.');
@@ -529,7 +695,8 @@ export function AppProvider({ children }) {
         at: now,
       };
 
-      const nextStatus = senderRole === 'designer' && inquiry.status === 'Pending' ? 'Responded' : inquiry.status;
+      const nextStatus =
+        senderRole === 'designer' && inquiry.status === 'Pending' ? 'Responded' : inquiry.status;
       const history =
         nextStatus !== inquiry.status
           ? [
@@ -543,28 +710,25 @@ export function AppProvider({ children }) {
             ]
           : inquiry.timelineHistory;
 
-      let updated;
-      setDb((previous) => ({
-        ...previous,
-        inquiries: previous.inquiries.map((item) => {
-          if (item.id !== inquiryId) return item;
-          updated = {
-            ...item,
-            status: nextStatus,
-            messages: [...item.messages, message],
-            timelineHistory: history,
-            updatedAt: now,
-          };
-          return updated;
-        }),
-      }));
+      const { error } = await supabase
+        .from('inquiries')
+        .update({
+          status: nextStatus,
+          messages: [...inquiry.messages, message],
+          timeline_history: history,
+          updated_at: now,
+        })
+        .eq('id', inquiryId);
+      if (error) throw new Error(error.message || 'The reply could not be sent.');
+
+      await refreshDb();
       return { message, status: nextStatus };
     },
-    [account, db],
+    [account, db, refreshDb],
   );
 
   const updateInquiryStatus = useCallback(
-    (inquiryId, nextStatus, note) => {
+    async (inquiryId, nextStatus, note) => {
       if (!account || account.status !== 'active') throw new Error('Your session is no longer active.');
       if (!INQUIRY_STATUSES.includes(nextStatus)) throw new Error('Invalid inquiry status.');
       const inquiry = db.inquiries.find((item) => item.id === inquiryId);
@@ -588,29 +752,25 @@ export function AppProvider({ children }) {
 
       const now = new Date().toISOString();
       const cleanNote = sanitizeText(note, 240) || defaultStatusNote(nextStatus);
-      setDb((previous) => ({
-        ...previous,
-        inquiries: previous.inquiries.map((item) =>
-          item.id === inquiryId
-            ? {
-                ...item,
-                status: nextStatus,
-                updatedAt: now,
-                timelineHistory: [
-                  ...item.timelineHistory,
-                  { status: nextStatus, at: now, note: cleanNote, by: account.name },
-                ],
-              }
-            : item,
-        ),
-      }));
+      const nextHistory = [
+        ...(inquiry.timelineHistory || []),
+        { status: nextStatus, at: now, note: cleanNote, by: account.name },
+      ];
+
+      const { error } = await supabase
+        .from('inquiries')
+        .update({ status: nextStatus, updated_at: now, timeline_history: nextHistory })
+        .eq('id', inquiryId);
+      if (error) throw new Error(error.message || 'The status could not be updated.');
+
+      await refreshDb();
       return { ok: true, status: nextStatus };
     },
-    [account, db],
+    [account, db, refreshDb],
   );
 
   const submitReview = useCallback(
-    ({ designerId, rating, title, body, projectTitle }) => {
+    async ({ designerId, rating, title, body, projectTitle }) => {
       if (!account || account.role !== 'client' || account.status !== 'active') {
         throw new Error('Only signed-in clients can leave a review.');
       }
@@ -635,32 +795,29 @@ export function AppProvider({ children }) {
       );
       let saved;
 
-      setDb((previous) => {
-        const already = previous.reviews.find(
-          (item) => item.designerId === designerId && item.clientId === account.id,
-        );
-        if (already) {
-          saved = {
-            ...already,
+      if (existing) {
+        saved = {
+          ...existing,
+          rating: numericRating,
+          title: cleanTitle,
+          body: cleanBody,
+          projectTitle: cleanProjectTitle,
+          status: 'published',
+          updatedAt: now,
+        };
+        const { error } = await supabase
+          .from('reviews')
+          .update({
             rating: numericRating,
             title: cleanTitle,
             body: cleanBody,
-            projectTitle: cleanProjectTitle,
+            project_title: cleanProjectTitle,
             status: 'published',
-            updatedAt: now,
-          };
-          return {
-            ...previous,
-            reviews: previous.reviews.map((item) => (item.id === already.id ? saved : item)),
-            activityLogs: withLog(
-              previous,
-              account,
-              `Updated a review for ${designer.studio}.`,
-              'review',
-              cleanTitle,
-            ),
-          };
-        }
+            updated_at: now,
+          })
+          .eq('id', existing.id);
+        if (error) throw new Error(error.message || 'The review could not be saved.');
+      } else {
         saved = {
           id: randomId('rev'),
           designerId,
@@ -674,26 +831,26 @@ export function AppProvider({ children }) {
           createdAt: now,
           updatedAt: now,
         };
-        return {
-          ...previous,
-          reviews: [saved, ...previous.reviews],
-          activityLogs: withLog(
-            previous,
-            account,
-            `Published a new review for ${designer.studio}.`,
-            'review',
-            cleanTitle,
-          ),
-        };
-      });
+        const { error } = await supabase.from('reviews').insert(reviewToRow(saved));
+        if (error) throw new Error(error.message || 'The review could not be saved.');
+      }
 
+      await logActivity(
+        account,
+        existing
+          ? `Updated a review for ${designer.studio}.`
+          : `Published a new review for ${designer.studio}.`,
+        'review',
+        cleanTitle,
+      );
+      await refreshDb();
       return { review: saved, updated: Boolean(existing) };
     },
-    [account, db],
+    [account, db, logActivity, refreshDb],
   );
 
   const submitReport = useCallback(
-    ({ targetType, targetId, targetLabel, reason, details }) => {
+    async ({ targetType, targetId, targetLabel, reason, details }) => {
       if (!account || account.status !== 'active') throw new Error('Sign in to report content.');
       if (!['project', 'designer', 'review'].includes(targetType)) throw new Error('Invalid report target.');
       if (!REPORT_REASONS.includes(reason)) throw new Error('Choose a reason for the report.');
@@ -716,26 +873,21 @@ export function AppProvider({ children }) {
         resolvedBy: null,
         resolutionNote: '',
       };
-      setDb((previous) => ({
-        ...previous,
-        reports: [report, ...previous.reports],
-        activityLogs: withLog(
-          previous,
-          account,
-          `Submitted a report: ${reason}.`,
-          'report',
-          report.targetLabel,
-        ),
-      }));
+
+      const { error } = await supabase.from('reports').insert(reportToRow(report));
+      if (error) throw new Error(error.message || 'The report could not be submitted.');
+
+      await logActivity(account, `Submitted a report: ${reason}.`, 'report', report.targetLabel);
+      await refreshDb();
       return report;
     },
-    [account],
+    [account, logActivity, refreshDb],
   );
 
-  // ---------- Designer actions ----------
+  // ---------- Mediator / studio actions ----------
 
   const updateDesignerProfile = useCallback(
-    (designerId, updates) => {
+    async (designerId, updates) => {
       if (!account || account.role !== 'mediator' || account.designerId !== designerId) {
         throw new Error('You can only edit your own studio profile.');
       }
@@ -799,23 +951,31 @@ export function AppProvider({ children }) {
       if (!next.iiidId) throw new Error('Add your IIID membership number or “Not provided”.');
       if (!isValidPhone(next.phone)) throw new Error('Enter a valid 10-digit Indian mobile number.');
 
-      setDb((previous) => ({
-        ...previous,
-        designers: previous.designers.map((item) =>
-          item.id === designerId ? { ...item, ...next, budgetMin: next.budgetMin, budgetMax: next.budgetMax } : item,
-        ),
-        users: previous.users.map((item) =>
-          item.id === account.id ? { ...item, name: next.name, phone: next.phone, city: next.city } : item,
-        ),
-        activityLogs: withLog(previous, account, 'Updated the studio profile.', 'designer', next.studio),
-      }));
+      const merged = { ...current, ...next };
+      const row = listingToRow(merged);
+      delete row.created_at;
+
+      const { error: listingError } = await supabase
+        .from('listings')
+        .update(row)
+        .eq('id', designerId);
+      if (listingError) throw new Error(listingError.message || 'The studio profile could not be saved.');
+
+      const { error: userError } = await supabase
+        .from('users')
+        .update({ name: next.name, phone: next.phone, city: next.city })
+        .eq('id', account.id);
+      if (userError) throw new Error(userError.message || 'The account details could not be saved.');
+
+      await logActivity(account, 'Updated the studio profile.', 'designer', next.studio);
+      await refreshDb();
       return next;
     },
-    [account, db],
+    [account, db, logActivity, refreshDb],
   );
 
   const addProject = useCallback(
-    (designerId, payload) => {
+    async (designerId, payload) => {
       if (!account || account.role !== 'mediator' || account.designerId !== designerId) {
         throw new Error('You can only add projects to your own portfolio.');
       }
@@ -849,30 +1009,32 @@ export function AppProvider({ children }) {
         featured: false,
         createdAt: new Date().toISOString(),
       };
-      setDb((previous) => ({
-        ...previous,
-        projects: [project, ...previous.projects],
-        activityLogs: withLog(previous, account, `Added “${project.title}” to the portfolio.`, 'project', project.title),
-      }));
+
+      const { error } = await supabase.from('projects').insert(projectToRow(project));
+      if (error) throw new Error(error.message || 'The project could not be published.');
+
+      await logActivity(account, `Added “${project.title}” to the portfolio.`, 'project', project.title);
+      await refreshDb();
       return project;
     },
-    [account],
+    [account, logActivity, refreshDb],
   );
 
   const deleteProject = useCallback(
-    (projectId) => {
+    async (projectId) => {
       if (!account || account.role !== 'mediator') throw new Error('Only the studio can remove its projects.');
       const project = db.projects.find((item) => item.id === projectId);
       if (!project) throw new Error('Project not found.');
       if (project.designerId !== account.designerId) throw new Error('You can only delete your own projects.');
-      setDb((previous) => ({
-        ...previous,
-        projects: previous.projects.filter((item) => item.id !== projectId),
-        activityLogs: withLog(previous, account, `Removed “${project.title}” from the portfolio.`, 'project', project.title),
-      }));
+
+      const { error } = await supabase.from('projects').delete().eq('id', projectId);
+      if (error) throw new Error(error.message || 'The project could not be removed.');
+
+      await logActivity(account, `Removed “${project.title}” from the portfolio.`, 'project', project.title);
+      await refreshDb();
       return { ok: true };
     },
-    [account, db],
+    [account, db, logActivity, refreshDb],
   );
 
   // ---------- Admin actions ----------
@@ -884,7 +1046,7 @@ export function AppProvider({ children }) {
   }, [account]);
 
   const adminSetUserStatus = useCallback(
-    (userId, status) => {
+    async (userId, status) => {
       assertAdmin();
       if (!['active', 'suspended'].includes(status)) throw new Error('Invalid account status.');
       const target = db.users.find((item) => item.id === userId);
@@ -894,24 +1056,24 @@ export function AppProvider({ children }) {
         const activeAdmins = db.users.filter((item) => item.role === 'admin' && item.status === 'active').length;
         if (activeAdmins <= 1) throw new Error('The last active administrator cannot be suspended.');
       }
-      setDb((previous) => ({
-        ...previous,
-        users: previous.users.map((item) => (item.id === userId ? { ...item, status } : item)),
-        activityLogs: withLog(
-          previous,
-          account,
-          `${status === 'suspended' ? 'Suspended' : 'Reactivated'} the ${target.role} account of ${target.name}.`,
-          'user',
-          target.email,
-        ),
-      }));
+
+      const { error } = await supabase.from('users').update({ status }).eq('id', userId);
+      if (error) throw new Error(error.message || 'The account status could not be updated.');
+
+      await logActivity(
+        account,
+        `${status === 'suspended' ? 'Suspended' : 'Reactivated'} the ${target.role} account of ${target.name}.`,
+        'user',
+        target.email,
+      );
+      await refreshDb();
       return { ok: true };
     },
-    [account, db, assertAdmin],
+    [account, db, assertAdmin, logActivity, refreshDb],
   );
 
   const adminUpgradeToMediator = useCallback(
-    (userId) => {
+    async (userId) => {
       assertAdmin();
       const target = db.users.find((item) => item.id === userId);
       if (!target) throw new Error('User not found.');
@@ -925,33 +1087,55 @@ export function AppProvider({ children }) {
       const existing = db.designers.find((designer) => designer.userId === userId) || null;
       const designerId = existing?.id || randomId('d');
       const profile = existing
-        ? { ...existing, name: target.name, email: target.email, phone: target.phone || existing.phone, updatedAt: now }
+        ? {
+            ...existing,
+            name: target.name,
+            email: target.email,
+            phone: target.phone || existing.phone,
+            updatedAt: now,
+          }
         : buildMediatorProfile(target, designerId, now);
 
-      setDb((previous) => ({
-        ...previous,
-        users: previous.users.map((item) =>
-          item.id === userId ? { ...item, role: 'mediator', designerId } : item,
-        ),
-        designers: existing
-          ? previous.designers.map((designer) => (designer.id === designerId ? profile : designer))
-          : [...previous.designers, profile],
-        activityLogs: withLog(
-          previous,
-          account,
-          `Upgraded ${target.name} from client to mediator.`,
-          'user',
-          target.email,
-        ),
-      }));
+      if (existing) {
+        const row = listingToRow(profile);
+        delete row.created_at;
+        const { error: listingError } = await supabase
+          .from('listings')
+          .update(row)
+          .eq('id', designerId);
+        if (listingError) throw new Error(listingError.message || 'The studio profile could not be prepared.');
+      } else {
+        const { error: listingError } = await supabase.from('listings').insert(listingToRow(profile));
+        if (listingError) throw new Error(listingError.message || 'The studio profile could not be created.');
+      }
 
-      return { ok: true, profile, user: { ...publicUser(target), role: 'mediator', designerId } };
+      const { error: userError } = await supabase
+        .from('users')
+        .update({ role: 'mediator', designer_id: designerId })
+        .eq('id', userId);
+      if (userError) {
+        if (!existing) await supabase.from('listings').delete().eq('id', designerId);
+        throw new Error(userError.message || 'The account could not be upgraded.');
+      }
+
+      await logActivity(
+        account,
+        `Upgraded ${target.name} from client to mediator.`,
+        'user',
+        target.email,
+      );
+      await refreshDb();
+      return {
+        ok: true,
+        profile,
+        user: { ...target, role: 'mediator', designerId },
+      };
     },
-    [account, db, assertAdmin],
+    [account, db, assertAdmin, logActivity, refreshDb],
   );
 
   const adminDeleteUser = useCallback(
-    (userId) => {
+    async (userId) => {
       assertAdmin();
       const target = db.users.find((item) => item.id === userId);
       if (!target) throw new Error('User not found.');
@@ -961,70 +1145,80 @@ export function AppProvider({ children }) {
         if (admins.length <= 1) throw new Error('The last administrator account cannot be deleted.');
       }
 
-      setDb((previous) => {
-        const removedDesignerIds = previous.designers
-          .filter((designer) => designer.userId === userId)
-          .map((designer) => designer.id);
-        return {
-          ...previous,
-          users: previous.users
-            .filter((item) => item.id !== userId)
-            .map((item) => ({
-              ...item,
-              savedDesigners: (item.savedDesigners || []).filter((id) => !removedDesignerIds.includes(id)),
-            })),
-          designers: previous.designers.filter((designer) => designer.userId !== userId),
-          projects: previous.projects.filter((project) => !removedDesignerIds.includes(project.designerId)),
-          reviews: previous.reviews.filter(
-            (review) =>
-              review.clientId !== userId && !removedDesignerIds.includes(review.designerId),
+      const removedDesignerIds = db.designers
+        .filter((designer) => designer.userId === userId)
+        .map((designer) => designer.id);
+
+      if (removedDesignerIds.length > 0) {
+        const affected = db.users.filter(
+          (item) =>
+            item.id !== userId &&
+            (item.savedDesigners || []).some((id) => removedDesignerIds.includes(id)),
+        );
+        await Promise.all(
+          affected.map((item) =>
+            supabase
+              .from('users')
+              .update({
+                saved_designers: (item.savedDesigners || []).filter(
+                  (id) => !removedDesignerIds.includes(id),
+                ),
+              })
+              .eq('id', item.id),
           ),
-          inquiries: previous.inquiries.filter(
-            (inquiry) =>
-              inquiry.clientId !== userId && !removedDesignerIds.includes(inquiry.designerId),
-          ),
-          activityLogs: withLog(
-            previous,
-            account,
-            `Deleted the ${target.role} account of ${target.name} and cascaded their records.`,
-            'user',
-            target.email,
-          ),
-        };
-      });
+        );
+      }
+
+      // Security-definer RPC verifies admin status server-side and removes the
+      // Supabase Auth user; public profile + listings + records cascade.
+      const { error } = await supabase.rpc('admin_delete_user', { target_id: userId });
+      if (error) throw new Error(error.message || 'The account could not be deleted.');
+
+      await logActivity(
+        account,
+        `Deleted the ${target.role} account of ${target.name} and cascaded their records.`,
+        'user',
+        target.email,
+      );
+      await refreshDb();
       return { ok: true };
     },
-    [account, db, assertAdmin],
+    [account, db, assertAdmin, logActivity, refreshDb],
   );
 
   const adminSetProjectStatus = useCallback(
-    (projectId, status) => {
+    async (projectId, status) => {
       assertAdmin();
       if (!['published', 'flagged', 'hidden'].includes(status)) throw new Error('Invalid portfolio status.');
       const project = db.projects.find((item) => item.id === projectId);
       if (!project) throw new Error('Project not found.');
       const designer = db.designers.find((item) => item.id === project.designerId);
-      const label = { published: 'Published', flagged: 'Flagged for review', hidden: 'Hidden from public view' }[status];
-      setDb((previous) => ({
-        ...previous,
-        projects: previous.projects.map((item) =>
-          item.id === projectId ? { ...item, status, moderatedAt: new Date().toISOString() } : item,
-        ),
-        activityLogs: withLog(
-          previous,
-          account,
-          `${label} “${project.title}” by ${designer?.studio || 'Unknown studio'}.`,
-          'project',
-          project.title,
-        ),
-      }));
+      const label = {
+        published: 'Published',
+        flagged: 'Flagged for review',
+        hidden: 'Hidden from public view',
+      }[status];
+
+      const { error } = await supabase
+        .from('projects')
+        .update({ status, moderated_at: new Date().toISOString() })
+        .eq('id', projectId);
+      if (error) throw new Error(error.message || 'The portfolio status could not be changed.');
+
+      await logActivity(
+        account,
+        `${label} “${project.title}” by ${designer?.studio || 'Unknown studio'}.`,
+        'project',
+        project.title,
+      );
+      await refreshDb();
       return { ok: true };
     },
-    [account, db, assertAdmin],
+    [account, db, assertAdmin, logActivity, refreshDb],
   );
 
   const adminResolveReport = useCallback(
-    (reportId, resolution, note) => {
+    async (reportId, resolution, note) => {
       assertAdmin();
       if (!['resolved', 'dismissed'].includes(resolution)) throw new Error('Invalid resolution.');
       const report = db.reports.find((item) => item.id === reportId);
@@ -1033,30 +1227,28 @@ export function AppProvider({ children }) {
       const cleanNote = sanitizeMultiline(note, 300);
       if (cleanNote.length < 5) throw new Error('Add a short resolution note (at least 5 characters).');
       const now = new Date().toISOString();
-      setDb((previous) => ({
-        ...previous,
-        reports: previous.reports.map((item) =>
-          item.id === reportId
-            ? {
-                ...item,
-                status: resolution,
-                resolvedAt: now,
-                resolvedBy: account.name,
-                resolutionNote: cleanNote,
-              }
-            : item,
-        ),
-        activityLogs: withLog(
-          previous,
-          account,
-          `${resolution === 'resolved' ? 'Resolved' : 'Dismissed'} a report (${report.reason}) on ${report.targetLabel}.`,
-          'report',
-          report.targetLabel,
-        ),
-      }));
+
+      const { error } = await supabase
+        .from('reports')
+        .update({
+          status: resolution,
+          resolved_at: now,
+          resolved_by: account.name,
+          resolution_note: cleanNote,
+        })
+        .eq('id', reportId);
+      if (error) throw new Error(error.message || 'The report could not be updated.');
+
+      await logActivity(
+        account,
+        `${resolution === 'resolved' ? 'Resolved' : 'Dismissed'} a report (${report.reason}) on ${report.targetLabel}.`,
+        'report',
+        report.targetLabel,
+      );
+      await refreshDb();
       return { ok: true };
     },
-    [account, db, assertAdmin],
+    [account, db, assertAdmin, logActivity, refreshDb],
   );
 
   const value = useMemo(

@@ -144,7 +144,7 @@ export default function Footer() {
         <div className="flex flex-col gap-3 py-6 font-sans text-[10.5px] leading-relaxed text-stone-50/45 sm:flex-row sm:items-center sm:justify-between">
           <p>© {new Date().getFullYear()} Vastu &amp; Form. A Unified Mentor internship project.</p>
           <p className="max-w-xl sm:text-right">
-            This build stores its data in your browser. Photography via Unsplash. No real commissions are processed here.
+            Accounts, listings and inquiries sync securely through Supabase in real time. Photography via Unsplash. No real commissions are processed here.
           </p>
         </div>
       </div>

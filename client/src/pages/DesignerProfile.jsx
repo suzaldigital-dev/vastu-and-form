@@ -267,7 +267,7 @@ function ReviewForm({ designer, projects, reviews, user, onSubmit }) {
     if (Object.keys(nextErrors).length > 0) return;
     setBusy(true);
     try {
-      const result = onSubmit({
+      const result = await onSubmit({
         designerId: designer.id,
         rating,
         title,
@@ -482,7 +482,7 @@ export default function DesignerProfile() {
     (review) => review.designerId === designer.id && review.clientId === user.id,
   );
 
-  function handleSave() {
+  async function handleSave() {
     if (!user) {
       notify('Sign in as a client to save studios to your list.', 'info');
       navigate(`/auth?redirect=${encodeURIComponent(`/designers/${designer.id}`)}`);
@@ -492,11 +492,16 @@ export default function DesignerProfile() {
       notify('Saved studios are available on client accounts.', 'info');
       return;
     }
-    toggleSaved(designer.id);
+    try {
+      const result = await toggleSaved(designer.id);
+      if (result?.ok === false && result.error) notify(result.error, 'error');
+    } catch (error) {
+      notify(error.message || 'Your saved list could not be updated.', 'error');
+    }
   }
 
-  function handleReviewSubmit(payload) {
-    const result = submitReview(payload);
+  async function handleReviewSubmit(payload) {
+    const result = await submitReview(payload);
     notify(result.updated ? 'Your review has been updated.' : 'Your review is now live in the guest book.');
     return result;
   }

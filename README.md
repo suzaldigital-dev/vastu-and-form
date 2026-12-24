@@ -3,11 +3,11 @@
 An editorial portal for India's considered architecture and interior design practices, built as the Unified Mentor internship project. **Vastu & Form** connects three sides of the marketplace: clients discover studios, read real portfolios and send briefs; **mediators** publish properties/portfolios, reply to inquiries and manage their public studio page; the **administrator** verifies mediators, moderates content and monitors portal KPIs.
 
 - **Brand:** Vastu & Form — Architecture & Interiors of India
-- **Stack:** React 18 + Vite 6, Tailwind CSS 3, React Router v6, Framer Motion 11, Lucide icons
-- **Persistence:** Browser `localStorage` behind a React context (`AppContext`) — ready to swap for a real API
+- **Stack:** React 18 + Vite 6, Tailwind CSS 3, React Router v6, Framer Motion 11, Lucide icons, `@supabase/supabase-js` v2
+- **Backend:** Supabase project `vastu-and-form-portal` (Auth, Postgres with Row Level Security, Realtime) behind a React context (`AppContext`)
 - **Design language:** alabaster (`#F5F3EF`), ink (`#18181B`), terracotta clay (`#A65E46`), bronze accents, hairline borders (`#E5E0D8`), Cormorant Garamond + Plus Jakarta Sans, asymmetric lookbook grids, square edges, restrained editorial motion
 
-> **Deployment status:** the app builds to a static SPA and `vercel.json` is ready, but it has **not** been deployed from this workspace. The existing `.vercel` link belongs to a previous project and deployment has real-world side effects. See [Deployment](#deployment).
+> **Deployment status:** live at **https://vastu-and-form.vercel.app** on the dedicated Vercel project `vastu-and-form`. The app needs two environment variables in Vercel — `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` — before the deployed build can reach Supabase. See [Deployment](#10-deployment).
 
 ---
 
@@ -31,23 +31,42 @@ npm test                # run the unit test suite (validators, security, auth/se
 
 The `client/` folder is a standalone package, so these also work from inside it: `npm run dev`, `npm run build`, `npm run preview`, `npm test`.
 
-### Admin account configuration
+### Supabase configuration
 
-Exactly **one** account is pre-seeded: the administrator. There are **no seeded client, designer or mediator accounts and no demo logins / demo cards anywhere in the UI**. Configure the administrator in `client/.env.local` (or in the hosting provider's environment settings) before building:
+Create `client/.env.local` (already ignored by git) with the **Project URL** and **anon public key** from Supabase Dashboard → Project Settings → API for the `vastu-and-form-portal` project:
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `VITE_ADMIN_NAME` | `Platform Admin` | Display name of the seeded administrator |
-| `VITE_ADMIN_EMAIL` | `admin@vastuform.demo` | Sign-in email of the seeded administrator |
-| `VITE_ADMIN_PASSWORD` | `Admin@1234` | Password for the seeded administrator (hashed with a random salt at seed time; never rendered in the UI) |
+```bash
+VITE_SUPABASE_URL=https://<project-ref>.supabase.co
+VITE_SUPABASE_ANON_KEY=<anon-public-key>
+```
 
-The defaults also live in one place: `client/src/utils/authConfig.js`. **Override all three before any real deployment.** The admin password is never displayed in the portal; these defaults are documented here only for local evaluation.
+Only the anon key ever reaches the browser. **Never put the `service_role` key in `client/.env.local`, in Vercel, or anywhere in this repo** — the browser client relies on Row Level Security, not on a privileged key. Without these variables the app shows an empty, read-only portal and sign-in/sign-up return a "backend is not configured" message.
+
+The new project (`vastu-and-form-portal`, ref `qmlpeeksiqoescuydhjh`, region `ap-south-1`) has been initialised with `supabase/schema.sql`:
+
+- **Tables:** `users` (profile + role, keyed to `auth.users.id`), `listings` (mediator studio profiles), `projects`, `inquiries`, `reviews`, `reports`, `activity_logs`, `site_visits` (page-visit analytics shown as an Admin KPI).
+- **Triggers:** `handle_new_user` creates a `client` profile for every new Auth user and ignores any role in signup metadata; `guard_user_privileges` blocks non-admin changes to `role`, `status` and `designer_id`.
+- **RPC:** `admin_delete_user(target_id)` is `SECURITY DEFINER`, verifies the caller is an active admin, and deletes the Auth user so profiles, listings, projects, inquiries, reviews and reports cascade — no `service_role` key is needed in the frontend.
+- **RLS:** enabled on all tables. Public read for listings/projects/reviews, own-or-admin users, owner-or-admin listings/projects, inquiry participants, client inserts, admin moderation, public insert / admin select for `site_visits`, public insert for anonymous visits.
+- **Realtime:** all eight tables are in the `supabase_realtime` publication; the app subscribes to `postgres_changes` and refreshes its snapshot.
+- **Auth setting:** **Confirm email** must stay **OFF** in Authentication → Sign In / Providers so signup returns an active session immediately (all accounts are client accounts; no email confirmation step is used).
+
+### Admin account
+
+Exactly **one** account is seeded: the administrator, created directly in Supabase Auth (`admin@vastuform.in`, confirmed). There are **no seeded client, designer or mediator accounts and no demo logins / demo cards anywhere in the UI**. In Supabase mode `client/src/utils/authConfig.js` only mirrors the admin email for docs and the LocalStorage fallback used by unit tests; the real credential lives in Supabase Auth.
+
+To recreate the admin on a fresh project: create the user in Authentication → Users → **Add user** (email `admin@vastuform.in`, auto-confirm), then promote its `public.users` row:
+
+```sql
+update public.users set role = 'admin', name = 'Platform Admin', city = 'New Delhi'
+where email = 'admin@vastuform.in';
+```
+
+The admin password is never displayed in the portal; change the default password before any real launch.
 
 ### Initial data and resetting
 
-`client/src/data/seed.js` creates version **2** of the datastore: one active admin, plus empty `designers`, `projects`, `reviews`, `inquiries`, `reports` arrays and a single "initialised" activity-log entry. Any stored database with a different `version` is discarded on boot and reseeded, so older builds' demo accounts are removed automatically.
-
-All data lives under `vf_db_v1` (datastore) and `vf_session_v1` (session). To restore the pristine seed, clear both keys in DevTools → Application → Local Storage and reload; the seed is rebuilt on next load.
+The database starts with the single admin profile and one "initialised" row in `activity_logs`; `listings`, `projects`, `inquiries`, `reviews`, `reports` and `site_visits` are empty. Legacy browser-only data from older builds (`vf_db_v1`, `vf_session_v1`) is cleared automatically on boot. To reset the portal, delete rows in the new Supabase project's Table Editor (or via SQL targeting `qmlpeeksiqoescuydhjh`) and keep only the admin row in `public.users` / `auth.users`. **Never run SQL against any other Supabase project.**
 
 ---
 
@@ -57,7 +76,7 @@ All data lives under `vf_db_v1` (datastore) and `vf_session_v1` (session). To re
 | --- | --- | --- |
 | **Client** | Self-signup on `/auth` (every new registration is forced to role `client`; any role payload is ignored) | `/client-dashboard` |
 | **Mediator** | Manually upgraded from `client` by the Admin on `/admin` → Users → **Upgrade** | `/designer-dashboard` |
-| **Admin** | The single pre-seeded account from `authConfig.js` (no admin signup, no invite code) | `/admin` |
+| **Admin** | The single seeded Supabase Auth account `admin@vastuform.in` (confirmed via SQL/config; no admin signup, no invite code) | `/admin` |
 
 **Becoming a mediator:** below the sign-in / sign-up form on `/auth` there is a CTA — *"Wanna sign in as a Mediator and sell properties?"* with a **Connect on WhatsApp** button pointing to:
 
@@ -114,8 +133,8 @@ Role guards live in `components/ProtectedRoute.jsx`: anonymous visitors to a pri
 - Audit trail of every significant action, including mediator upgrades.
 
 ### Initial state (no fake seeded marketplace)
-- **One** admin account (from `authConfig.js`), hashed at seed time.
-- Empty `designers`, `projects`, `reviews`, `inquiries`, `reports`; one initial activity-log entry.
+- **One** admin account (`admin@vastuform.in`) in Supabase Auth with a `public.users` profile whose role is `admin`.
+- Empty `listings`, `projects`, `reviews`, `inquiries`, `reports`; one initial activity-log entry; `site_visits` fills as pages are visited.
 - All pages handle the empty state: Home adapts its cover, featured strip and guest book; Directory, Inquiry, Client Dashboard, Mediator Dashboard and Admin Panel show designed empty states rather than sample data.
 - Remote images use direct `https://images.unsplash.com/photo-…` URLs; `SmartImage` swaps in `public/fallback-architecture.svg` on failure, so there are no broken-image icons.
 - Historical demo/seed content (6 studios, 18 projects, demo logins) is **not** part of this build; it exists only in earlier git history.
@@ -124,18 +143,18 @@ Role guards live in `components/ProtectedRoute.jsx`: anonymous visitors to a pri
 
 ## 5. Security model
 
-The portal is a zero-backend build; the controls below make the client-side prototype behave like a real multi-user portal.
+Authentication and persistence now live in Supabase; the controls below are enforced both in the UI and by Postgres.
 
-- **Passwords:** never stored in plain text. Each account has a random 16-byte salt and a SHA-256 hash (`salt:password:vastu-form::sha256::v1`) via Web Crypto; constant-time verification. The seeded admin is hashed at seed time.
-- **Sessions:** `vf_session_v1` stores a random token, user id and issue/expiry timestamps with a **12-hour TTL**. Expired sessions are cleared on load; suspended or deleted accounts lose their session. Sign-out clears the session.
-- **RBAC:** `ProtectedRoute` guards private routes by role (`client`, `mediator`, `admin`); context mutations also re-check the acting user's role, status and resource ownership (e.g. only the owning mediator can edit their profile/projects or reply to their studio's inquiries; the inquiry sender role is derived from the authenticated account, never from a caller-supplied parameter).
-- **Signup hardening:** `register()` ignores any `role`, `studio` or `inviteCode` values in the payload and always writes `role: 'client'`. There is no admin signup path and no invite code.
+- **Passwords & sessions:** handled by Supabase Auth (bcrypt hashing server-side; passwords never touch app storage or logs). The browser holds only the normal Supabase session, refreshed automatically and cleared on sign-out. Suspended or deleted accounts are signed out on the next snapshot/realtime update, and login is blocked with an explanatory error.
+- **RBAC in depth:** `ProtectedRoute` guards private routes by role (`client`, `mediator`, `admin`); `AppContext` re-checks the acting user's role, status and resource ownership before every mutation; Row Level Security policies repeat the same rules in Postgres (e.g. only the owning mediator can edit their listing/projects or reply to their studio's inquiries; clients insert inquiries/reviews only for themselves).
+- **Privilege-escalation guards:** `handle_new_user` always creates `role = 'client'` from Auth metadata (role/studio/invite fields are ignored); `guard_user_privileges` rejects non-admin changes to `role`, `status` or `designer_id`; `public.is_admin()` gates every admin policy and the `admin_delete_user` RPC (which also blocks self-deletion).
+- **No privileged key in the browser:** only `VITE_SUPABASE_URL` and the anon public key are used. The `service_role` key is never embedded, logged or committed; hard-deleting an Auth user is done through the admin-only `SECURITY DEFINER` RPC after verifying `is_admin()`.
 - **Input sanitisation:** free-text fields pass through `sanitizeText` / `sanitizeMultiline`; React escapes all rendered text; there is **no `dangerouslySetInnerHTML`**.
-- **Validation:** email, Indian mobile (`^(?:\+91[\s-]?)?[6-9](?:[\s-]?\d){9}$`), name, strong password, project/brief payloads, budget ranges, HTTPS-only image URLs on real hosts.
+- **Validation:** email, Indian mobile (`^(?:\+91[\s-]?)?[6-9](?:[\s-]?\d){9}$`), name, strong password, project/brief payloads, budget ranges, HTTPS-only image URLs on real hosts — enforced in the forms/context and, for enums/lengths/ownership, in the database constraints and RLS.
 - **Safe redirects:** post-login `?redirect=` targets must be same-origin absolute paths; `//host`, `https://…`, `/auth…` and backslashes are rejected.
-- **Admin credentials:** defined only in `src/utils/authConfig.js` (env-overridable); the password is never rendered on any route and no demo credential list exists in the bundle.
+- **Admin credentials:** the single admin is a confirmed Supabase Auth user (`admin@vastuform.in`); the password is never rendered on any route and no demo credential list exists in the bundle.
 
-> **Honest limitation:** everything runs in the browser. Client-side hashing, session tokens and role checks enforce the flows consistently in the app, but any real deployment collecting personal data should move `AppContext`'s auth and mutations behind an API (see `docs/PRD.md` §14).
+> **Remaining hardening before a public launch:** rotate the default admin password, restrict allowed redirect URLs in Supabase Auth settings, review Auth rate limits, and move image hosting off hotlinked Unsplash URLs. `site_visits` uses a simple anonymous insert policy; tighten or sample it if traffic grows.
 
 ---
 
@@ -151,7 +170,7 @@ Shown live on the Admin Panel overview, recomputed from the datastore after ever
 | Engagement rate | Active client accounts that have sent a brief, written a review or saved at least one studio ÷ all active client accounts |
 | Inquiry → project conversion | Inquiries that have reached **Accepted** (currently Accepted or with an Accepted entry in history) ÷ all inquiries |
 
-With the clean seed all five KPIs are `0` / `0%`; they update as clients sign up, send briefs and reviews, and as the admin upgrades mediators and projects are published.
+With the clean seed all five KPIs are `0` / `0%`; they update live (via Supabase snapshots + Realtime) as clients sign up, send briefs and reviews, and as the admin upgrades mediators and projects are published. The Overview also shows a **Site visits** count from `site_visits`.
 
 ---
 
@@ -162,11 +181,14 @@ With the clean seed all five KPIs are `0` / `0%`; they update as clients sign up
 ├── package.json                 # root scripts (install:all, dev, build, preview, test)
 ├── vercel.json                  # static SPA build from client/dist + rewrite to index.html
 ├── .env.local                   # existing local secrets — untouched, not required by this app
+├── supabase/
+│   └── schema.sql               # tables, triggers, admin_delete_user RPC, RLS policies, realtime (new project only)
 ├── docs/
 │   └── PRD.md                   # product requirements document
 └── client/
     ├── index.html               # fonts, meta, title, root
-    ├── package.json             # react, react-router-dom v6, framer-motion, lucide-react, vite, tailwind
+    ├── .env.local               # VITE_SUPABASE_URL + VITE_SUPABASE_ANON_KEY (git-ignored)
+    ├── package.json             # react, react-router-dom v6, framer-motion, lucide-react, @supabase/supabase-js v2, vite, tailwind
     ├── vite.config.js           # build + manualChunks (react, motion, icons, router, vendor)
     ├── tailwind.config.js       # design tokens (stone, ink, clay, line, fonts, tracking)
     ├── postcss.config.js
@@ -181,13 +203,15 @@ With the clean seed all five KPIs are `0` / `0%`; they update as clients sign up
         ├── main.jsx
         ├── App.jsx              # routes, page transition, scroll manager, loading guard
         ├── index.css            # editorial design system & component classes
-        ├── context/AppContext.jsx   # datastore, auth, RBAC mutations, mediator upgrade, admin actions, toasts
-        ├── data/seed.js             # single-admin, empty-collection seed (DB_VERSION = 2)
-        ├── utils/authConfig.js      # env-configurable admin credentials (single source of truth)
+        ├── context/AppContext.jsx   # Supabase snapshot, auth session, realtime sync, RBAC mutations, mediator upgrade, admin actions, toasts
+        ├── data/seed.js             # LocalStorage-fallback seed used by unit tests (DB_VERSION = 2)
+        ├── utils/authConfig.js      # documented admin defaults / fallback (single source of truth for tests)
         ├── lib/
         │   ├── constants.js     # cities, styles, statuses, filters, role labels/homes, WhatsApp link, storage keys
         │   ├── format.js        # area/budget/date formatting, ratings, relative time
-        │   ├── security.js      # salted SHA-256, session helpers, sanitizers, safeRedirect
+        │   ├── security.js      # sanitizers, safeRedirect, fallback hashing/session helpers
+        │   ├── supabaseClient.js    # browser Supabase client from VITE_SUPABASE_URL + VITE_SUPABASE_ANON_KEY
+        │   ├── supabaseMappers.js   # snake_case row <-> camelCase app model converters
         │   └── validators.js    # field validators for auth, briefs, projects, budgets
         ├── components/
         │   ├── Navbar.jsx / Footer.jsx / Logo.jsx
@@ -220,23 +244,26 @@ With the clean seed all five KPIs are `0` / `0%`; they update as clients sign up
 - `tests/security.test.js` — salted SHA-256 determinism and salt uniqueness, password verification, ID uniqueness, text/multiline/email/phone sanitizers against markup, nested tags, `javascript:` and `onerror=`, and `safeRedirect` rejection cases.
 - `tests/auth-seed.test.js` — seed has exactly one active admin and no client/mediator/designer accounts; admin password exists only as a verifying salted hash; collections start empty; role labels/homes and the exact WhatsApp URL; auth page has no demo/role/invite-code UI and contains the exact CTA copy, safe link attributes and `MessageCircle` icon; `AppContext` forces `role: 'client'` and ignores caller-supplied roles, and exposes `adminUpgradeToMediator`.
 
-### Manual QA performed (production build via `npm run preview`)
+### Manual QA performed against the live Supabase project (production build via `npm run preview`)
 
 | Flow | Result |
 | --- | --- |
-| Fresh seed after clearing storage | 1 user (`admin@vastuform.demo`, role `admin`), 0 designers/projects/reviews/inquiries; Home renders, no stale "18 projects"/demo copy, no console errors |
-| Home with empty directory | Cover switches to onboarding panel; featured strip shows "first studios are being onboarded" with client signup + WhatsApp mediator CTA; guest book hidden |
-| Auth page | "Create your account" shows exactly name, email, mobile, city, password, confirm — no role picker, no demo cards, no invite-code field; CTA text **"Wanna sign in as a Mediator and sell properties?"** and **"Connect on WhatsApp"** link with exact `wa.me` URL, `target="_blank"`, `rel="noopener noreferrer"` |
-| Client signup | Valid registration creates `role: 'client'`, lands on `/client-dashboard`; empty states render; stored user has no plaintext password |
-| Admin login → `/admin` | KPI strip shows 0s; Users tab list shows admin + new client; role filter includes Mediators |
-| Upgrade client → mediator | Confirm dialog explains consequences; after confirm the user becomes `mediator` with a linked studio profile (`<First> & Co.`), activity log + toast confirm, table badge updates |
-| Mediator login | Lands on `/designer-dashboard`; empty inquiries/portfolio states render; Studio profile saves successfully; `/admin` redirects back to the mediator desk (RBAC) |
-| Directory & public profile with a mediator | Card and profile render with `Verification pending` credentials and empty-portfolio copy; no console errors |
+| Public home & directory (anonymous) | Home renders empty-directory onboarding; Directory lists only real Supabase listings (0 initially); anonymous `site_visits` rows are inserted |
+| Auth page | Client-only "Create your account" fields (name, email, mobile, city, password, confirm), no role picker/demo cards; WhatsApp mediator CTA exact link/attributes; microcopy updated to Supabase |
+| Client signup | `test.client@vastuform.in` created via Supabase Auth, `public.users` profile auto-created as `client`, lands on `/client-dashboard` (no confirmation email needed) |
+| Admin login → `/admin` | `admin@vastuform.in` lands on `/admin`; KPIs read live Supabase data; Site visits KPI increments per page view; Users tab lists real accounts |
+| Upgrade client → mediator | Admin confirms upgrade; `listings` default studio profile created and `users.designer_id` linked; table badge updates; mediator login lands on `/designer-dashboard` |
+| Mediator studio profile & portfolio | Saved tagline/state updates `listings` (public profile immediately shows them); added “The Courtyard House” project → visible on public profile and in directory counts |
+| Client save studio, brief & review | Save studio toggles `users.saved_designers`; brief inserts into `inquiries` and redirects to client dashboard with thread; 5-star review upserts into `reviews` and shows in guest book |
+| Inquiry conversation & status | Mediator reply appends message and auto-moves `Pending → Responded`; “Accept project” moves to `Accepted` with timeline history; client sees accepted thread and reply |
+| Reports & moderation | Client submits profile report → `reports`; admin resolves with note → status `resolved` and audit log entry |
+| Suspend & delete | Suspended client login is rejected with “suspended by the administrator” and no session persists; admin permanently deletes client and mediator via `admin_delete_user` RPC → cascade removes listings/projects/inquiries/reviews/reports; only admin remains |
 | Automated suite / build | `npm test` 24/24 pass; `npm run build` succeeds (Vite 6.4.6) |
+| Database cleanliness after QA | `users=1` (admin only), `listings=projects=inquiries=reviews=reports=0`, `site_visits=0`, `activity_logs=1` (initial system entry) |
 
-### Earlier QA retained
+Bugs fixed during this round: `@supabase/supabase-js` was upgraded from 2.47.0 to 2.121.0 to avoid a `Maximum call stack size exceeded` recursion in the older realtime/auth client; the account-status guard now re-fetches the profile before signing out so a stale snapshot cannot log out a valid session; Confirm email was verified OFF and saved in the new project dashboard.
 
-Prior full-flow browser QA (directory filters, inquiry submission, dashboards, reviews, reports, admin moderation) was executed against the earlier seeded build; the underlying flows and components are unchanged apart from the role rename (`designer` → `mediator`), client-only registration and the new admin upgrade action, which were reverified as above. Bugs fixed then and still in force: mount-only page transitions (no exit-phase AnimatePresence on routes/tabs) to avoid blank pages after auth redirects; mobile-format studio phone validation.
+Earlier QA retained: mount-only page transitions (no exit-phase AnimatePresence on routes/tabs) to avoid blank pages after auth redirects; mobile-format studio phone validation.
 
 ---
 
@@ -252,16 +279,24 @@ Prior full-flow browser QA (directory filters, inquiry submission, dashboards, r
 
 ## 10. Deployment
 
-`vercel.json` configures a static Vite SPA: install `client`, build `client/dist`, rewrite non-asset paths to `/index.html` (so deep links like `/designers/d-…` work on refresh).
+`vercel.json` configures a static Vite SPA: install `client`, build `client/dist`, rewrite non-asset paths to `/index.html` (so deep links like `/designers/<id>` work on refresh).
 
-**Not deployed yet.** The repository's `.vercel` directory is linked to an earlier project. Publishing from this workspace would replace that deployment, so it is intentionally left for explicit confirmation. Before deploying, set `VITE_ADMIN_NAME`, `VITE_ADMIN_EMAIL` and `VITE_ADMIN_PASSWORD` in the hosting project's environment variables so the seeded admin is not the documented default. When approved, either:
+**Live:** https://vastu-and-form.vercel.app — Vercel project **`vastu-and-form`** (`prj_6GgmCJHhz4YUckh1BiobFgKXj6XY`), Git repo `suzaldigital-dev/vastu-and-form` (`main` tracks `vastu/main`). The old portfolio project `unified-mentor-portfolio-review` and old Supabase project `sam` were left untouched.
 
-1. Run `vercel --prod` from the repo root (uses the existing link — confirm the target project first), **or**
-2. Create/link a dedicated Vercel project, e.g. `vercel link --project vastu-and-form` then `vercel --prod`.
+### Required Vercel environment variables
 
-Any static host works equally well (Netlify, Cloudflare Pages, GitHub Pages with SPA fallback): build command `npm --prefix client run build`, output `client/dist`. Because routing is history-based, the host must rewrite unknown paths to `index.html`.
+Add these in Vercel → project `vastu-and-form` → Settings → Environment Variables (Production, and Preview/Development if wanted), then **redeploy** so Vite bakes them into the bundle:
 
-Before a public launch with real user data: move auth and writes to a server/API, serve over HTTPS with security headers, set real admin credentials, and add rate limiting to auth and report endpoints.
+| Name | Value |
+| --- | --- |
+| `VITE_SUPABASE_URL` | `https://qmlpeeksiqoescuydhjh.supabase.co` |
+| `VITE_SUPABASE_ANON_KEY` | the **anon public** key from the `vastu-and-form-portal` project (Project Settings → API). Never use the `service_role` key here. |
+
+The same two values already sit in the local, git-ignored `client/.env.local` for local builds. After redeploying, verify the deployed URL: admin sign-in (`admin@vastuform.in`), client signup, admin upgrade → mediator desk, and a brief/reply thread.
+
+Any static host works equally well (Netlify, Cloudflare Pages, GitHub Pages with SPA fallback): build command `npm --prefix client run build`, output `client/dist`, with the same two env vars. Because routing is history-based, the host must rewrite unknown paths to `index.html`.
+
+Before a public launch with real user data: change the default admin password, configure Supabase Auth redirect URLs and rate limits, and consider self-hosted media instead of hotlinked Unsplash images.
 
 ---
 

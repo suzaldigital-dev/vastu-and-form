@@ -1,20 +1,17 @@
 /**
- * Single source of truth for the one pre-seeded administrator account.
+ * Reference credentials for the single administrator account.
  *
- * Override any of these values in `client/.env.local` (or in the hosting
- * provider's environment settings) before building:
+ * In the Supabase-backed build the administrator is a real Supabase Auth user
+ * (created once in the `vastu-and-form-portal` project) whose `public.users`
+ * profile has role = 'admin'. No client, mediator or demo accounts are seeded.
  *
- *   VITE_ADMIN_NAME=Your Name
- *   VITE_ADMIN_EMAIL=you@example.com
- *   VITE_ADMIN_PASSWORD=YourStrongPassword1!
- *
- * The seed only creates this admin account. No client, mediator or demo
- * accounts are seeded. Credentials are never rendered anywhere in the UI.
+ * These defaults mirror that account and are also used by the LocalStorage
+ * fallback seed exercised in unit tests. They are never rendered in the UI.
  */
 const env = (typeof import.meta !== 'undefined' && import.meta.env) || {};
 
 export const ADMIN_CREDENTIALS = Object.freeze({
   name: env.VITE_ADMIN_NAME || 'Platform Admin',
-  email: String(env.VITE_ADMIN_EMAIL || 'admin@vastuform.demo').trim().toLowerCase(),
+  email: String(env.VITE_ADMIN_EMAIL || 'admin@vastuform.in').trim().toLowerCase(),
   password: env.VITE_ADMIN_PASSWORD || 'Admin@1234',
 });

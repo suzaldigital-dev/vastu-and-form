@@ -23,7 +23,7 @@ export default function InquiryConversation({ inquiry, viewerRole, onSendMessage
     (a, b) => new Date(a.at).getTime() - new Date(b.at).getTime(),
   );
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
     setError('');
     const clean = body.trim();
@@ -35,7 +35,7 @@ export default function InquiryConversation({ inquiry, viewerRole, onSendMessage
       setError('Keep replies under 2,000 characters.');
       return;
     }
-    const sent = onSendMessage(clean);
+    const sent = await onSendMessage(clean);
     if (sent !== false) {
       setBody('');
     }

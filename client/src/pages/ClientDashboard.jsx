@@ -149,9 +149,9 @@ export default function ClientDashboard() {
     }
   }
 
-  function handleSendMessage(inquiryId, body) {
+  async function handleSendMessage(inquiryId, body) {
     try {
-      sendInquiryMessage(inquiryId, body);
+      await sendInquiryMessage(inquiryId, body);
       notify('Your reply has been sent to the studio.');
       return true;
     } catch (error) {
@@ -160,10 +160,10 @@ export default function ClientDashboard() {
     }
   }
 
-  function handleCloseInquiry() {
+  async function handleCloseInquiry() {
     if (!closeTarget) return;
     try {
-      updateInquiryStatus(closeTarget.id, 'Closed', 'Closed by the client.');
+      await updateInquiryStatus(closeTarget.id, 'Closed', 'Closed by the client.');
       notify('The inquiry has been archived to your records.');
       setCloseTarget(null);
     } catch (error) {
