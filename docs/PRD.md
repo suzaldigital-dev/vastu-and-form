@@ -1,252 +1,468 @@
-# Project: Unified Mentor — Portfolio Review & Creative Mentorship Platform
+# Product Requirements Document (PRD)
+
+## Vastu & Form — Architect & Interior Designer Portfolio & Client Connect Portal
 
 | Field | Detail |
 | --- | --- |
-| Project type | Web application (internship project) |
-| Domain | EdTech / Creative careers / Mentorship |
-| Tech stack | React 18, Vite, React Router, custom CSS; Node.js 22, Express, `node:sqlite`, Zod, JWT + bcrypt, Multer |
-| Status | Feature-complete MVP, tested and running locally |
-| Owner | Unified Mentor (project allotted to the intern) |
-| Designed & built by | Suzal Grover (concept, interface design & full-stack build) |
+| Project | Unified Mentor internship project — Architect & Interior Designer Portfolio & Client Connect Portal |
+| Brand | **Vastu & Form** — Architecture & Interiors of India |
+| Document version | 1.1 (December 2026) |
+| Product type | Editorial directory + portfolio showcase + client–mediator connect portal |
+| Platforms | Responsive web (mobile-first, tablet, desktop) |
+| Technology | React 18 (Vite 6), Tailwind CSS 3, React Router v6, Framer Motion 11, Lucide React; data in browser `localStorage` behind an app context |
+| Status | Feature-complete prototype, production build passing, 24 unit tests passing, browser QA complete; deployment pending explicit approval |
+| Live URL | Not yet deployed (see §13) |
 
 ---
 
-## 1. Executive summary
+## 1. Overview
 
-Unified Mentor connects aspiring designers, architects and creatives with verified industry professionals who review their portfolios and give structured, actionable feedback. Today most portfolio feedback happens in scattered WhatsApp groups, LinkedIn comments or paid one-off calls, which is unstructured, hard to track and rarely specific.
+### 1.1 Problem
 
-The platform centralises that loop in one place: designers publish a real case-study portfolio, find a suitable mentor by expertise, send a focused review request, receive a structured critique (strengths, what could be stronger, next steps, resources and an overall score), rate the quality of that feedback, and follow up after revisions. Mentors get a simple review desk; admins get KPIs and moderation tools.
+Clients in India looking for architects and interior designers face a fragmented discovery process: social-media mood boards, unverifiable credentials and word of mouth. There is no calm, curated place where they can compare real practices by city, style, budget and credentials, study completed projects in depth, and start a structured conversation. Property owners, agents and studio mediators, in turn, lack a dignified portfolio home that turns interest into a qualified brief whose budget, area, timeline and requirements are known up front. Platform operators need a way to keep portfolios and accounts trustworthy.
+
+### 1.2 Solution
+
+**Vastu & Form** presents a curated directory of Indian studios in the language of an architecture annual: generous typography, project case files, credential badges (COA, IIID), typical budget bands in ₹ Lakhs, and design-style filters. On top of the directory it connects the three sides of the marketplace:
+
+- **Clients** self-register, discover studios, save shortlists, study case files, read guest-book reviews, write reviews of their own, send validated project briefs and track each conversation to its outcome.
+- **Mediators** — clients verified over WhatsApp and upgraded by the administrator — manage an inquiry desk (reply, respond, accept, close), publish and remove portfolio/property projects, and edit their public studio profile.
+- **Administrators** monitor live KPIs, manage accounts (upgrade a client to mediator, suspend, reactivate, delete), moderate portfolio visibility (publish, flag, hide), resolve or dismiss client reports, and audit every action.
+
+The portal ships with a deliberately clean starting state: **one** pre-seeded administrator account and no dummy client, mediator or designer accounts. Realistic Indian portfolio content is created through the mediator flow (or retained in earlier git history for reference).
+
+### 1.3 Goals / success criteria
+
+1. Eight interconnected pages, all responsive, reachable from navigation, footer, in-page CTAs and deep links.
+2. A working end-to-end inquiry flow from studio discovery to accepted project.
+3. An editorial portfolio experience realistic to Indian architecture and interior design, with case-file lightboxes, ₹ Lakh budgets, COA/IIID credentials and no placeholder or lorem text; the clean seed lets onboarded mediators populate it with real work.
+4. Proper validation and secure authentication / authorization patterns on every form and role boundary.
+5. KPIs visible to the operator and computed from live data.
+6. Fully tested: automated unit tests for validation/security/auth/seed logic, production build, and manual browser QA across all roles.
+7. A PRD document and README ready for evaluation, plus a static deployment configuration that can be released once the user approves the deployment target.
 
 ---
 
-## 2. Problem statement
+## 2. Target users and personas
 
-1. **Designers don't know if their portfolio is good enough.** Student and early-career designers lack access to senior practitioners who can point to specific screens, story choices and gaps.
-2. **Feedback is unstructured and untracked.** Advice given in chats disappears; there is no record of what was requested, what was suggested, or whether it was acted on.
-3. **Mentors lack an easy way to help.** Managing requests, attaching context and writing detailed notes is tedious without a dedicated workflow.
-4. **Quality varies.** Without ratings and moderation, low-effort or inappropriate feedback and content can hurt trust.
-5. **Opportunity cost.** Portfolios are the primary hiring signal for design internships and first jobs; generic "looks nice" feedback does not improve them.
+| Role | Representative persona | Primary needs | Access |
+| --- | --- | --- | --- |
+| **Client** | Aarav Khanna, homeowner in Delhi NCR planning a ₹46 L apartment renovation | Compare studios honestly; understand budgets; keep one organised thread per project; know whether a studio has replied or accepted | Public pages + `client-dashboard` + `/inquiry` |
+| **Mediator** | Meera Kapoor, principal of Studio Aangan, Mumbai (14 years, COA registered, IIID member), upgraded from a client account after a WhatsApp request | A public profile that reflects the studio's voice; list properties/projects; respond to qualified enquiries quickly and convert interest | Public pages + `designer-dashboard` |
+| **Admin** | Platform Admin — the single pre-seeded account configured in `authConfig.js` | Keep accounts and portfolios trustworthy; verify and upgrade mediators; see portal health; keep an audit trail for every decision | Public pages + `/admin` |
+| **Moderator (same as Admin)** | — | Review reports from clients on studios, projects and reviews | Admin Panel → Reports |
+| **Visitor** | First-time visitor from search or referral | Understand the proposition and the standard within seconds; browse the directory without an account; ask about becoming a mediator on WhatsApp | Public pages only |
 
 ---
 
-## 3. Goals & success metrics
+## 3. KPIs and definitions
 
-### Product goals
-- Give designers a **shareable, case-study-first portfolio** with zero setup cost.
-- Make it easy to **find the right mentor** by expertise, availability, experience and quality rating.
-- Standardise feedback into a **repeatable four-part structure** + overall score.
-- Close the loop with **quality ratings and follow-ups**.
-- Give administrators **visibility and control** over users, portfolio content and feedback.
+Displayed as the five-card strip at the top of `/admin` and recomputed from the datastore after every mutation.
 
-### Success metrics (KPIs tracked on the admin dashboard)
-| KPI | Definition | Seeded baseline / target |
+| # | KPI | Formula | Supporting notes shown in UI |
+| --- | --- | --- | --- |
+| 01 | Registered mediators | Count of user accounts with role `mediator` | Studio profiles listed across the six cities |
+| 02 | Portfolios uploaded | Count of all project records | published · flagged · hidden breakdown |
+| 03 | Client inquiries | Count of all inquiry records | Pending · Responded · Accepted breakdown (Closed in pipeline chart) |
+| 04 | User engagement rate | Active client accounts with ≥1 inquiry, ≥1 review, or ≥1 saved studio ÷ all active client accounts | engaged count of active clients |
+| 05 | Inquiry → project conversion rate | Inquiries whose current status is `Accepted` or whose status history contains an `Accepted` entry ÷ all inquiries | converted count of total inquiries |
+
+Additional operator signals on the overview: full inquiry pipeline bars, converted briefs, average weighted rating across reviewed studios, suspended account count, directory footprint by city (studios and published projects), open moderation queue preview, recent activity feed.
+
+Seed baseline: **all five KPIs are `0` / `0%`** — the clean seed has one admin, no mediators, no projects, no inquiries. KPIs update as clients sign up, send briefs and reviews, and as the admin upgrades mediators who publish work.
+
+---
+
+## 4. Information architecture and navigation
+
+### 4.1 Routes
+
+| Route | Page | Guard |
 | --- | --- | --- |
-| Registered designers | Designer accounts | 4 seeded; growth target +20% monthly |
-| Active / verified mentors | Active mentors and admin-verified mentors | 5 seeded, 5 verified |
-| Portfolio projects | Total / public / flagged projects | 8 seeded, 8 public |
-| Review requests | Total requests and status breakdown | 7 seeded across all states |
-| Reviews completed | Feedback records visible on platform | 3 seeded |
-| Avg. feedback quality | Mean designer rating of feedback (1–5) | 4.67 seeded; target ≥ 4.2 |
-| Avg. portfolio score | Mean overall mentor score (1–5) | 4.0 seeded |
-| Designer engagement rate | Designers who sent ≥ 1 request ÷ active designers | 75% seeded |
-| Feedback rated | Completed reviews rated by designer ÷ completed | Tracked for quality assurance |
+| `/` | Home | Public |
+| `/designers` | Directory | Public (filters/sort in query string) |
+| `/designers/:designerId` | Designer/Mediator Profile (portfolio, reviews, about, case-file lightbox) | Public |
+| `/auth` | Auth (sign in / create client account, mediator WhatsApp CTA, no role picker, no demo accounts) | Public; signed-in users are redirected to their desk or safe `redirect` |
+| `/inquiry` | Project Brief (optional `?designer=<id>`) | `roles=['client']` |
+| `/client-dashboard` | Client Dashboard (optional `?inquiry=<id>`) | `roles=['client']` |
+| `/designer-dashboard` | Mediator Dashboard (optional `?inquiry=<id>`) | `roles=['mediator']` |
+| `/admin` | Admin Panel | `roles=['admin']` |
+| `*` | Not Found (404) | Public |
+
+### 4.2 Navigation
+
+- Top issue strip (`Issue 04 — The Indian Home Edit`, `EST. 2026`), logo lockup with monogram, primary links (Home, Studios, The Standard, Design Styles, How It Works), role-aware account/dashboard link (e.g. "Mediator desk"), Sign in / Sign out, and a full-screen mobile menu.
+- Footer: brand statement, explore links, design styles, account/dashboard links (Client Dashboard, Mediator Dashboard, Admin Command Panel), studio contact (`hello@vastuform.in`), newsletter field with validation, legal microcopy.
+- All private routes return anonymous visitors to `/auth?redirect=<encoded path>&reason=auth` and return signed-in users with the wrong role to `ROLE_HOME[role]` (`client` → `/client-dashboard`, `mediator` → `/designer-dashboard`, `admin` → `/admin`).
 
 ---
 
-## 4. Target users & personas
+## 5. Page-level specifications
 
-### 4.1 Designer — "Ananya, 21, final-year interaction design student, Pune"
-- Applying for product design internships; has two strong projects but is unsure how to present research and outcomes.
-- **Needs:** a public portfolio link, mentors who understand UI/UX hiring, specific notes she can act on this week.
-- **Pain points:** vague advice, expensive portfolio reviews, not knowing which mentor fits.
+### 5.1 Home (`/`)
 
-### 4.2 Designer — "Rohan, 23, architectural designer, Mumbai"
-- Applying to architecture firms; needs feedback on presentation boards and narrative for adaptive reuse projects.
-- **Needs:** discipline-specific mentors, ability to attach multiple boards/projects, follow-ups after revisions.
+Purpose: communicate the editorial proposition and funnel visitors to studios or the inquiry flow.
 
-### 4.3 Mentor — "Kavya, 31, Senior Product Designer, Bengaluru"
-- Reviews portfolios as a way to give back; has limited time and wants focused, well-prepared requests.
-- **Needs:** clear inbox with request brief and attached projects, ability to decline politely, structured feedback form, record of feedback given and how designers rated it.
+- Issue strip + masthead; split hero with headline "Space, composed with intent." (italic clay accent), editorial eyebrow, cover image, primary CTA to the directory, secondary CTA to send a brief, key figures strip.
+- **Featured studios** (from public data) using editorial cards; with one or two studios the grid adapts gracefully. When the directory is empty, an editorial onboarding panel explains that the first studios are being onboarded, links to client signup, and offers the **Connect on WhatsApp** mediator CTA.
+- **Design Styles** section: six interactive style tabs (Minimalist, Modern Indian, Luxury, Brutalist, Sustainable, Traditional) with photographic panel, blurb, three notes and a CTA linking to `/designers?style=<style>`; hover/click changes selection; panel image and caption animate with the shared editorial ease.
+- The Vastu & Form Standard (process / principles), featured projects, client notes/reviews (**Guest book section is hidden until published reviews exist**), closing inquiry CTA (mediator variant for signed-in mediators, WhatsApp CTA for others), newsletter signup with email validation and confirmation feedback.
+- Motion: staggered reveals, subtle parallax/zoom on hero imagery, animated CTA underlines.
 
-### 4.4 Admin — "Unified Mentor platform team"
-- **Needs:** at-a-glance platform health, ability to verify mentors, suspend bad actors, remove or flag inappropriate portfolio content, hide low-quality feedback.
+### 5.2 Directory (`/designers`)
 
----
+Purpose: find the right studio by intent.
 
-## 5. Scope
+- Search across studio name, principal designer, specialisation and city.
+- Filters: City (6), Budget band (under ₹40 L, ₹40–75 L, ₹75 L+), Experience (5+/10+/15+ years), Design style tabs (All + 6).
+- Sort: Highest rated, Most popular, Most experienced, Most accessible (lowest starting budget).
+- All filter/sort state is reflected in the URL query string so filtered views are shareable and survive refresh/back; a live results count and removable active-filter summary update as filters change.
+- Cards show cover image with hover zoom, monogram/rank index, credential badges (COA Registered only when verified; pending credentials are not shown as registered), studio + principal, city, years in practice, rating from reviews, starting budget and specialisations; "Save studio" for signed-in clients.
+- Empty states: no studios listed shows a designed panel inviting the visitor to become the first mediator via WhatsApp; a filtered empty result offers a clear action to reset all filters.
+- A "For mediators" band links to the WhatsApp mediator request.
+- Result transitions use `layout`-animated grid cards.
 
-### In scope (delivered)
-- Public landing page with live stats and real seeded portfolios.
-- Authentication: student-only self sign-up (no role selector), sign in, sign out, role-based sessions (student / mentor / admin).
-- Role management: only admins can search the full user directory and promote or demote accounts between student, mentor and admin.
-- Student dashboard and public shareable portfolio page; portfolio CRUD with cover image upload and privacy toggle; profile editing.
-- Mentor directory with search, expertise & availability filters, sorting, detail modal.
-- Review request creation (mentor, title, message, focus areas, up to 6 projects), status workflow (pending → accepted → completed; declined; cancelled), follow-ups tied to completed reviews.
-- Structured feedback creation by mentors and admins, viewing by both sides, quality rating (1–5 + note) by the student.
-- Alerts: mentors and admins send students project-selected, needs-enhancement or general alerts; students read their own alerts on their dashboard.
-- Admin panel: KPI overview with charts/activity, full people directory showing admins/mentors/students with search and role promotion/demotion, account verification/suspension, portfolio flag/hide/delete, feedback hide/restore, review-queue and feedback oversight.
-- Validation, error handling, loading/empty states, responsive UI, API test suite, seed data and SVG cover art.
+### 5.3 Designer / Mediator Profile (`/designers/:designerId`)
 
-### Out of scope (future)
-- Real-time chat, video calls, payments/subscriptions, email/push notifications, native mobile apps, organisation accounts, i18n, automated portfolio analytics.
+Purpose: the studio's lookbook, credentials and conversation starter.
 
----
+- Editorial hero: studio name, tagline, principal, city, years in practice, rating summary, credential badges, cover image; CTAs: **Start a Project Brief** (links to `/inquiry?designer=<id>`), **Save studio** (clients) / sign-in prompt (anonymous). Non-client roles see an explanatory note that only client accounts can send project briefs.
+- About / practice story, expertise, specialisations, services, awards and recognition, typical budget range, team size / founded.
+- **Portfolio** (`#portfolio`): published projects only, shown as editorial case-file cards with category, style, year, location, area and material palette; **Open case file** opens a lightbox modal with image gallery (cover + up to four gallery images, previous/next controls), facts, description, materials and links to the next/previous project. Includes the client's review and a report entry point on project/review. An onboarding mediator with no published projects sees a designed empty-portfolio state.
+- **Guest book / Reviews** (`#reviews`): average rating, review count, star distribution histogram and published reviews (rating, headline, body, project reference, date, reviewer); shows a "New" state when there are no reviews. Signed-in clients get an inline **review editor**: 1–5 star picker, project select, headline (4–80 chars), review text (20–1,200 chars); submitting creates or updates the client's single review for that studio. Anonymous users are invited to sign in.
+- **Report this profile** opens the report modal (see §5.8).
+- Invalid `:designerId` shows a clean not-found state with a link back to the directory.
 
-## 6. Information architecture & page requirements
+### 5.4 Auth (`/auth`)
 
-### 6.1 Landing (`/`)
-- Hero with value proposition, primary CTA (get portfolio reviewed), secondary CTA (join as a student), trust stats and featured work collage.
-- Discipline marquee, three-step "How it works", featured mentors, six real portfolio case studies, testimonials, closing CTA.
-- **Acceptance:** stats/featured content load from `GET /api/public/discover`; every CTA routes to sign-up, directory or portfolio; fully responsive.
+Purpose: secure entry for clients, and a clear path for mediators via WhatsApp.
 
-### 6.2 Login / Register (`/login`)
-- Tabbed sign-in and create-account forms. **No demo accounts or quick-fill buttons are shown**, and sign-in never succeeds without valid credentials.
-- Student sign-up fields: name, email and password are required; domain, title, location, skills, experience, portfolio URL and bio are optional — there is **no role selector**.
-- **Validation:** required fields, email format, strong password, domain, title (≥2 chars); server field errors shown inline. Any injected `role` or mentor-only field is ignored server-side and the account is always stored as a student.
-- **Acceptance:** successful login redirects to role home (`/admin` for admin, `/dashboard` otherwise) or a safe `next` path; duplicate emails rejected; role escalation via the registration payload is impossible.
+- Two modes: **Sign in** / **Create account** (shared `layoutId` indicator). There is **no role dropdown, role tab or account-type option** anywhere on the page.
+- Sign in: email, password (show/hide toggle), submit; incorrect credentials show one generic "Email or password is incorrect." error; suspended accounts are blocked with a clear message. `login()` takes only email and password — the account's stored role determines the destination.
+- Create account: full name, email, mobile number, base city, password, confirm password. Every successful registration is assigned **`role: 'client'`** internally, regardless of anything else in the payload. There are no studio-name, invite-code or mediator signup fields.
+- Validation on blur/submit with field-level alerts: name letters only 2–60 chars; valid email; Indian mobile (`+91` optional, spaces/hyphens tolerated); password 8–72 with upper, lower, number and symbol; confirmation match; city required.
+- Live password-strength meter (Too weak / Weak / Fair / Good / Strong) with checklist.
+- Email uniqueness is enforced; other accounts with the same email are rejected.
+- **No demo accounts:** all "Try Demo Account" buttons, quick-login pills, sample credentials and evaluator cards have been removed from the Login and Signup UI. The admin password is never displayed anywhere in the portal.
+- **Mediator WhatsApp CTA** directly below the form: a neatly styled editorial card with the exact text **"Wanna sign in as a Mediator and sell properties?"**, a `MessageCircle` icon and the action **"Connect on WhatsApp"**, linking to:
+  `https://wa.me/919817991934?text=Hi%2C%20I%20want%20to%20join%20as%20a%20Mediator%20and%20list%20properties%20on%20your%20portal.`
+  with `target="_blank" rel="noopener noreferrer"`. The copy explains that WhatsApp requests are verified and the account is upgraded by the admin.
+- After sign-in, redirect to a safe `redirect` query param if present, else `ROLE_HOME[role]`. Signed-in visitors to `/auth` are redirected away.
+- A context notice explains why the visitor was sent to `/auth` when `reason=auth`.
 
-### 6.3 Student dashboard (`/dashboard`)
-- Greeting, primary actions (add project, request review), four stat cards (projects, in-progress reviews, feedback received, avg. mentor score).
-- **Alerts from your mentors** panel: unread count, alert type badge (Project selected / Needs enhancement / General update), sender, related request and time; mark one or all as read.
-- Review requests list, latest feedback cards, profile strength meter with edit shortcut, mini portfolio preview, recommended mentors matched on domain/skills/quality.
-- **Acceptance:** all data is scoped to the signed-in student — alerts, requests, feedback and portfolio only ever belong to that account; links deep-link to requests, feedback and portfolio.
+### 5.5 Project Brief / Inquiry (`/inquiry`)
 
-### 6.4 Mentor dashboard (`/dashboard`)
-- Availability status pill + inline availability selector and profile edit modal.
-- Stats: awaiting response, ready to review, completed reviews, avg. quality rating.
-- Pending queue with full brief, focus areas, attached projects and Accept/Decline actions.
-- "Ready to review" accepted requests linking to the feedback composer, plus recently completed reviews with designer quality rating.
+Purpose: capture a complete, actionable brief for one studio.
 
-### 6.5 Portfolio manager (`/portfolio`, designer only)
-- Profile strip (avatar, name, domain, title/location/experience, bio, skills) with edit-profile modal.
-- Project cards: cover, category, private/flagged badges, title, year, description, tools, and actions (edit, make private/public, external link, delete with confirmation).
-- Add/Edit project modal: title, category (8 disciplines), year, duration, description (≥40 chars), role, tools, external URL, cover upload, public/private toggle.
-- Share link button copies `/portfolio/u/:id`.
-- **Validation:** title 3–100 chars, category enum, description 40–4000 chars, valid URL if present, cover JPG/PNG/WebP/GIF ≤ 5 MB with content signature check.
+- If no valid `?designer=` is supplied, **Step 01 · Choose a studio** lists all studios (city, expertise, studio, principal) and asks the client to pick one; picking sets `?designer=<id>`. When no studios exist yet, the picker shows "No studios are listed yet." with a link back to the directory instead of an empty grid.
+- **Step 02 · The brief** is a two-column layout: form on the left, sticky studio summary on the right with cover image, studio name, principal, city, typical budget range and explanation of what happens next; a "Change studio" action returns to step 01.
+- Fields: project type (8 options), project city/locality (prefilled with account city, editable), approximate area in sq.ft., budget in ₹ Lakhs, expected start timeline (5 options), requirements (30–1,200 chars), full name, email, mobile (contact fields prefilled from the account).
+- Studio context is shown in the summary so the client understands which practice receives the brief; budget guidance references the studio's typical range.
+- Validation (`validateBriefPayload`): designer required; project type; area 100–10,00,000 sq.ft.; budget ₹1–5,000 Lakhs; timeline; city ≥2 chars; requirements ≥30 chars; name format; email; Indian mobile. Errors are field-level and announced; a summary alert appears for the form.
+- On success: `addInquiry` creates the record with sanitised values, an initial client message and timeline entry, and the client is redirected to `/client-dashboard?inquiry=<newId>` with a confirmation toast.
+- Submitting is rejected for suspended clients and non-client roles.
 
-### 6.6 Public portfolio (`/portfolio/u/:userId`)
-- Dark editorial hero: avatar, name, role, location/experience, bio, domain & skills chips, external links, stats (public projects, mentor reviews, average mentor score), share button; owner sees "Edit portfolio".
-- Project table of contents and alternating cover/story rows with meta (role, tools, duration, year) and external case-study link.
-- **Acceptance:** only public, non-flagged projects of active designers are shown; unknown user → friendly not-found state; no private data (email etc.) exposed.
+### 5.6 Client Dashboard (`/client-dashboard`)
 
-### 6.7 Mentor directory (`/mentors`)
-- Search across name/title/company/location/expertise/skills/bio; expertise filter; availability filter; sort by rating, reviews, experience or name.
-- Cards show avatar, verification tick, title/company, location, experience, expertise chips, bio, completed reviews, avg. quality, response time, availability, view-profile and request-review actions.
-- Profile modal shows full bio, expertise, tools, four stats and recent reviews given (portfolio score + designer quality rating).
-- **Acceptance:** requesting a review as designer opens `/requests?new=1&mentor=ID`; unauthenticated users are sent to login with safe `next`; closed mentors cannot be requested.
+- Greeting hero with primary CTAs (Browse studios, New project brief) and four stats: Open briefs, In conversation, Accepted for discussion, Saved studios (with review count).
+- Tabs with animated shared indicator and live counts: **Project briefs**, **Saved studios**, **My reviews**.
+- *Project briefs*:
+  - Status filter chips (All, Pending, Responded, Accepted, Closed) with counts and shared `layoutId` active fill.
+  - Master list sorted by latest activity; each row shows studio cover thumbnail, status dot, relative last activity, studio name, project type and budget.
+  - Detail panel: dark studio header with status badge, sent date, studio name/principal/city, View studio link, Close inquiry; 4-step status timeline (Pending → Responded → Accepted → Closed) with description; facts grid (project type, location, area, budget); timeline start, contact number; the brief; **The conversation** (chronological messages with sender labels, timestamps, composer to send a reply as the client); status history entries with actor, note and timestamp.
+  - Closing: confirmation dialog; client may only transition an inquiry to `Closed` (archived). Closed threads are read-only for both sides.
+  - Deep link `?inquiry=<id>` selects that brief (defaults to the most recently updated).
+- *Saved studios*: grid of DesignerCard for the account's saved studios with empty state and link to the directory.
+- *My reviews*: list of the client's published reviews with studio, rating, project reference, body, and an "Edit on studio page" link to `/designers/<id>#reviews`.
 
-### 6.8 Review requests (`/requests`, student / mentor / admin)
-- Status tabs with counts (all, pending, accepted, completed, declined, cancelled).
-- Cards show counterpart, title, follow-up tag, status badge, message preview, focus chips, attached project thumbnails and contextual actions (accept/decline, write feedback, view feedback, send alert, follow up, send again, view details).
-- New request modal: choose open mentor (or locked mentor for follow-up), title, up to 5 focus areas, message (≥20 chars), pick 1–6 projects. Follow-ups are only allowed on completed requests and always go to the same mentor.
-- Detail modal: three-step timeline, message, focus areas, attached projects, decline note, link to feedback, cancel for pending/accepted requests.
-- **State rules:** only the assigned mentor or an admin can accept/decline pending requests; only the student can cancel pending/accepted requests; only accepted requests can receive feedback from the assigned mentor or an admin; feedback submission completes the request. Mentors and admins can send a student an alert from a request; mentors may only alert students linked to their own requests, admins may alert any student.
+### 5.7 Mediator Dashboard (`/designer-dashboard`)
 
-### 6.9 Feedback (`/feedback`, student / mentor / admin)
-- Student view: list of received feedback with mentor, request title, overall score, next-steps snippet and quality rating status; opens a full-feedback modal with four sections (strengths, critique, next steps, resources), project links, and an interactive 5-star quality rating with optional note (editable until updated). Students never see another student's feedback.
-- Mentor / admin view: accepted-requests "waiting for your feedback" panel, summary stats, history of feedback given with student quality ratings, "Write feedback" modal with star score and validated multi-part form. Admins can review any accepted request; mentors only requests assigned to them.
-- **Validation:** overall score 1–5, strengths ≥15 chars, comments ≥30 chars, suggestions ≥15 chars, resources optional ≤1000 chars; hidden feedback is excluded and inaccessible to non-admins.
+Accessible only to accounts upgraded to role `mediator`. Upgraded accounts immediately receive a valid default studio profile (`<FirstName> & Co.`, monogram, city, default cover image, `coaReg: 'Verification pending'`, default specialisations/styles/budget) linked through `designerId`, so every panel works on first sign-in.
 
-### 6.10 Admin panel (`/admin`, admin only)
-- **Overview:** six KPI cards (students, mentors, projects, completed reviews, avg. feedback quality, student engagement rate), requests-by-status bars, portfolios-by-discipline bars, top mentors, recent activity feed.
-- **People & roles:** role summary cards (all accounts, admins, mentors, students), searchable/filterable table of **every** account with role badge, profile, activity stats, active/suspended status; admin-only role promotion/demotion (student → mentor/admin, mentor → admin/student, admin → mentor/student) with confirmation; send alert to a student; verify/unverify mentors, suspend/reactivate accounts. Admin accounts cannot be suspended; admins cannot change their own role; the last admin cannot be demoted.
-- **Portfolio content:** search/category/visibility filters; flag with reason (immediately hides from public pages), remove flag, hide/republish, permanently delete.
-- **Feedback quality:** filter all/visible/low-rated (≤2)/awaiting rating/hidden; hide or restore feedback with confirmation.
-- **Acceptance:** every moderation and role action persists, takes effect immediately on the target's next request, and is reflected in public/dashboard views and KPI aggregations; non-admins receive 403 on every admin endpoint.
+- Hero: studio name, city eyebrow, rating summary, signed-in principal; CTAs View public profile and **Add project**; four stats: Published projects (of total in portfolio manager), Open inquiries (with pending-awaiting-first-reply note), Accepted for discussion, Client rating.
+- Tabs: **Client inquiries** (count), **Portfolio** (count), **Studio profile**.
+- *Client inquiries*:
+  - Status filter chips with counts; master list sorted by latest activity; detail panel with dark header (status badge, received date, client name, email · phone) and contextual actions: **Mark responded** (Pending → Responded), **Accept project** (Pending/Responded → Accepted), **Close** (any non-closed → Closed, with confirmation dialog).
+  - Sending a message from the mediator's composer calls `sendInquiryMessage` (viewer role `'designer'` on the studio side of the thread); if the inquiry was Pending it automatically moves to Responded with a history entry and the toast explains this.
+  - Facts grid, timeline, brief, conversation, status history and status timeline identical in structure to the client view.
+  - Client identity is visible to the mediator for the active brief (name, email, phone, city) so they can respond.
+- *Portfolio*:
+  - Header with count and Add project; list of every project owned by the studio regardless of status, sorted featured first then newest. Each row shows cover, featured ribbon, category/style/year, title, location · area, status badge (Published / Flagged for review / Hidden) with explanation text, description excerpt, material chips, **View on profile** and **Remove**.
+  - **Add project modal**: title (3–80), category (8), design style (6), location (≥2), area 100–10,00,000, year 1980–current+1, case-file description (60–1,200), cover image URL (HTTPS only, with live preview), material palette (1–8 comma-separated items, each ≥2 chars), optional gallery (up to 4 lines, each HTTPS image URL). Context-aware validation in `addProject` attaches field errors; successful publish shows a toast and the project goes live on the public profile immediately.
+  - **Remove**: confirmation dialog; project is deleted from the datastore and public profile.
+- *Studio profile*: complete editor for the public page — identity (studio, principal, monogram 1–2 letters, primary expertise, tagline, bio), practice & credentials (city, state, founded, team size, years in practice 0–60, studio phone, COA registration, IIID membership), work & positioning (specialisations up to 6, design styles up to 6, typical budget min/max in ₹ Lakhs, services one per line up to 8, awards one per line up to 6), cover photograph URL with sticky live preview. Save validates through `updateDesignerProfile` (name/studio/tagline/bio/city/state/phone/COA/IIID/experience/budget/min/max/image URL/lengths), shows the saved timestamp confirmation with the name of the public page, or the error message; Discard resets to the stored profile. Saving the untouched default profile also succeeds and records `updatedAt`.
 
----
+### 5.8 Modals shared across pages
 
-## 7. Key user flows
+- **ReportModal** ("Report an issue"): shows what is being reported (studio, project or review), reason select (Misleading information, Inappropriate content, Suspected spam, Copyright concern, Unresponsive studio, Other), details textarea (10–600 chars). Requires sign-in. On submit creates an `open` report and switches the modal to a "Report received" confirmation state. Anonymous clicks redirect to sign-in.
+- **ConfirmDialog**: accessible modal with title, description, cancel and confirm actions, danger/primary tone, Escape and backdrop close, used for closing inquiries, removing projects, suspending/reactivating/deleting accounts and upgrading a client to mediator.
+- **Case-file lightbox**: see Designer Profile.
+- **ProjectFormModal** and **Report resolution modal**: see dashboards / admin.
 
-1. **Student onboarding → review:** Register as a student → dashboard → add project with cover → find mentor via directory → request review with focus areas and project → track request status → read alerts and feedback → rate feedback quality → send follow-up after revisions.
-2. **Mentor review:** Sign in → dashboard shows pending queue → accept (or decline) request → open accepted item → write structured feedback with score or send a "Needs enhancement" alert → request becomes completed → later see the student's quality rating.
-3. **Admin management:** Sign in → `/admin` overview → People & roles → search a student and promote them to mentor or admin (with confirmation) → verify a new mentor → send a student an alert → flag/hide an inappropriate project with reason → suspend an abusive account → hide low-quality feedback → restore if appealed. Admin can also accept a pending request, write feedback and review all alerts.
-4. **Public sharing:** Student copies `/portfolio/u/:id` → visitor opens link → sees hero, stats and full case studies → sign-in prompt routes visitors to their dashboard.
+### 5.9 Admin Panel (`/admin`)
 
----
+- Hero: "The moderation desk." with description, signed-in admin card (name, email, Administrator badge). Every admin mutation re-validates that the actor is an active admin.
+- **KPI strip**: five cards (see §3) plus pipeline/city charts and open report preview in Overview. The first KPI is labelled **Registered mediators**.
+- Tabs: **Overview**, **Users**, **Portfolios**, **Reports** (badge = open reports), **Activity log**.
+- *Overview*: inquiry pipeline bars with counts and percentages; converted briefs, average rating, suspended accounts; studios by city; moderation queue of open reports with inline Resolve/Dismiss; recent activity.
+- *Users*: search (name, email, city, phone) and role filter (`client`, `mediator`, `admin`); table with account (initials avatar, name, "You" marker, email, studio if mediator), role badge, city, status badge (Active/Suspended), joined date, actions. Each active **client** row shows an **Upgrade** action: confirmation dialog explains that the user will get a public studio profile (`<FirstName> & Co.`) and a mediator desk while keeping their client account and history, and that it should be confirmed only after the WhatsApp request is verified. On confirm, `adminUpgradeToMediator(userId)` changes the role, creates the linked studio profile, logs the activity and shows a toast. Suspend → confirm; Reactivate → confirm; Delete → confirm with cascade explanation. The signed-in admin's own row shows "Manage from another admin" instead of actions. Suspended accounts are blocked at sign-in and their session is invalidated.
+- *Portfolios*: search across title, studio, location, style, category; status filter (All / Published / Flagged / Hidden); each project shows cover, studio + city, title, facts, status badge, state explanation and Publish / Flag / Hide buttons (current state disabled) plus View link. Public directory and profiles only show `published`.
+- *Reports*: filter chips All / Open / Resolved / Dismissed with counts; each report card shows status badge, target type, reported date + relative time, target label, reason, reporter, details, View item link, and for open reports Dismiss / Resolve buttons. Resolve/Dismiss opens a modal requiring a resolution note of 5–300 characters; previewing the short-note error is inline. Completed reports show outcome, note, resolving admin and timestamp.
+- *Activity log*: append-only list (newest first, latest 60 shown with count note) of every significant event: registrations, sign-ins, mediator upgrades, inquiries, messages, status changes, project publishes/removals, profile edits, reviews, reports, moderation actions, account status changes and deletions. Each row shows action, actor, target type, target label and timestamp.
 
-## 8. Data model (SQLite)
+### 5.10 NotFound (`*`)
 
-- **users:** `id`, `name`, `email` (unique, case-insensitive), `password_hash`, `role` (`designer|mentor|admin`), `title`, `bio`, `location`, `domain`, `experience_years`, `skills`, `expertise`, `company`, `availability` (`open|limited|closed`), `response_time`, `portfolio_url`, `linkedin_url`, `is_active`, `is_verified`, `created_at`.
-- **portfolio_items:** `id`, `user_id` → users, `title`, `category`, `description`, `role`, `tools`, `project_url`, `year`, `duration`, `image_url`, `is_public`, `is_flagged`, `flag_reason`, `created_at`, `updated_at`.
-- **review_requests:** `id`, `designer_id` → users, `mentor_id` → users, `title`, `message`, `focus_areas`, `status` (`pending|accepted|declined|completed|cancelled`), `mentor_note`, `follow_up_of` → review_requests, `created_at`, `updated_at`.
-- **request_items:** composite key (`request_id`, `item_id`) linking requests to attached portfolio projects (deleted with either).
-- **feedback:** `id`, `request_id` (unique) → review_requests, `mentor_id`, `designer_id`, `overall_rating` (1–5), `strengths`, `comments`, `suggestions`, `resources`, `quality_rating` (1–5 nullable), `quality_note`, `rated_at`, `is_hidden`, `created_at`.
-- **alerts:** `id`, `student_id` → users, `sender_id` → users, `request_id` → review_requests (nullable), `type` (`selected|enhancement|general`), `title`, `message`, `is_read`, `created_at`; indexed on student and sender.
-
-> Note: the internal database role for students remains `'designer'` for backward compatibility; the UI and API labels always present it as **Student**.
-
-Derived metrics such as mentor completed reviews, average quality, average portfolio score and active requests are computed from feedback/requests so there is a single source of truth.
+Editorial 404: large "404" with italic clay zero, "This page has been redrawn." headline, explanatory copy, image panel on desktop, actions back to the cover (`/`), Browse studios (`/designers`), role dashboard or sign-in, and Start a project brief.
 
 ---
 
-## 9. Non-functional requirements
+## 6. End-to-end user flows
 
-| Area | Requirement |
-| --- | --- |
-| Security | Bcrypt password hashing, JWT in httpOnly cookie, role + ownership checks on every endpoint, DB role authoritative over any token claim, student-only registration (role injection ignored), admin self-change/last-admin guards, Helmet/CSP, rate limiting, upload MIME + magic-byte checks, 5 MB limit, parameterised SQL |
-| Validation | Zod on all inputs; 422 responses with per-field messages mapped to inline UI errors; friendly 409/403 messages |
-| Usability | Clear empty/loading/error states, confirmation before destructive actions, toast feedback, keyboard-dismissible modals with focus management, ARIA roles/labels |
-| Accessibility | Semantic headings/landmarks, focus-visible styles, labelled form fields, `aria-live` toasts, star rating radiogroup, reduced-motion support |
-| Responsiveness | Mobile-first breakpoints (1080/960/760/600 px) with collapsible navigation, stacked grids, scrollable tables, bottom-sheet modals on phones |
-| Performance | Vite production bundle (~327 kB JS / ~142 kB CSS), compression, immutable asset caching, lazy-loaded cover images, SQLite indexes on foreign keys |
-| Maintainability | Modular routes/middleware/services, shared constants, single CSS design system with tokens, seeded demo data, automated API tests |
-| Compatibility | Modern evergreen browsers; Node.js ≥ 22.5 (built-in SQLite) |
+### 6.1 Client — discovery to brief
+1. Visit `/` or `/designers`; filter by city/style/budget; open a studio profile; browse a case file; save a studio (prompted to sign in if anonymous).
+2. On the profile choose **Start a Project Brief** → `/inquiry?designer=<id>` (client role required; anonymous users return to `/auth?redirect=/inquiry?designer=…`).
+3. Confirm studio in step 01 (or change it), complete step 02; validation errors are resolved inline; submit.
+4. Brief appears as `Pending` in `/client-dashboard?inquiry=<id>` with a confirmation toast and a status-history entry.
+
+### 6.2 Mediator — inquiry to accepted project
+1. Sign in as a mediator (a client upgraded by the admin over WhatsApp); the dashboard lists new briefs by newest activity.
+2. Open the brief, read requirements and client details, reply; on a Pending inquiry the status becomes `Responded` with a history entry.
+3. Choose **Accept project** once ready to take the work forward (`Responded`/`Pending` → `Accepted`); or **Close** to archive.
+4. Accept contributes to the Admin conversion KPI.
+
+### 6.3 Mediator — portfolio and profile management
+1. Mediator Dashboard → Portfolio → Add project. Enter case-file details; invalid fields are rejected with specific messages (including HTTPS-only image URLs and minimum description length).
+2. Publish → project appears immediately on the public studio profile and in project counts/KPIs.
+3. Edit Studio profile → Save → public page updates; saved timestamp shown. Upgraded mediators start with a pending-verification credential and default copy they can replace.
+4. If a project is later flagged or hidden by an admin, it remains visible here with its status badge and explanation, and disappears from public pages.
+
+### 6.4 Client — review and report
+1. Signed-in client visits `/designers/<id>#reviews`, rates 1–5, adds project, headline and review; validation errors shown inline; saving creates or updates the single review for that studio and recalculates the studio's average rating and histogram.
+2. Any signed-in user can use **Report this profile** (or project/review report entry points) to submit a report; anonymous users are asked to sign in.
+3. The new report appears as Open in Admin → Reports and in the Overview moderation queue.
+
+### 6.5 Admin — moderation and account management
+1. Sign in with the single pre-seeded administrator email/password configured through `VITE_ADMIN_*` / `authConfig.js` (no demo card, no admin registration, no invite code).
+2. Review KPIs and queue; open Reports → Resolve/Dismiss requires a note (≥5 chars) → report moves to history with outcome details; the activity log records it.
+3. Portfolios → Flag a project: it leaves public pages, stays in the mediator's portfolio manager with a "Flagged for review" badge, and the overview KPI shows the flagged count. Publish restores it.
+4. Users → **Upgrade** on an active client: after confirmation the account becomes a mediator, a default studio profile is created and linked, and the public directory/profile immediately list the new studio. Verify the WhatsApp request before confirming.
+5. Users → Suspend a client: status becomes Suspended, that account cannot sign in and any stored session is rejected on next load; Reactivate restores access. Delete permanently cascades records after confirmation. Self-actions are blocked.
+
+### 6.6 Auth and session lifecycle
+1. A visitor creates a client account (no role choice) or signs in; credentials verified against the salted hash; session token issued with a 12-hour expiry and persisted. The account's stored role decides the landing page.
+2. On app load, the session is validated against the datastore: missing user, suspended status or expiry clears the session. A version mismatch in the datastore discards old data and reseeds.
+3. Sign out removes the session and returns to the public site; protected URLs bounce to `/auth` with a safe return path.
+4. To become a mediator, a signed-in client (or visitor) uses the WhatsApp CTA below the auth form; the admin verifies the request and upgrades the account from `/admin`.
 
 ---
 
-## 10. Visual design direction
+## 7. Roles and permissions matrix
 
-- **Mood:** Studio OS — a carbon-dark creative operating system with an acid-lime accent and mono labels, plus an optional porcelain / electric-cobalt light theme.
-- **Palette (dark default):** carbon surfaces, acid-lime accent `#d6ff3f`, mint success, signal gold, coral; **light theme:** porcelain surfaces with electric cobalt accent. Theme is chosen from the navbar and persisted in `localStorage` (`um-theme`).
-- **Typography:** Bricolage Grotesque / Inter for headings and body, JetBrains Mono for eyebrow and metadata labels.
-- **Components:** pill buttons, rounded panels, stat cards, chips/badges, star ratings, alert inbox items, role summary cards, custom generated SVG artwork for every seeded project.
-- **Tone of voice:** direct, encouraging, specific ("Your work deserves a second pair of eyes", "Alerts from your mentors").
+| Capability | Visitor | Client | Mediator | Admin |
+| --- | --- | --- | --- | --- |
+| Browse home, directory, studio profiles | ✓ | ✓ | ✓ | ✓ |
+| Sign up on `/auth` (always creates a `client`) | ✓ | — | — | — |
+| Request mediator access via WhatsApp CTA | ✓ | ✓ | — | — |
+| Save / unsave studio | — | ✓ | — | — |
+| Submit project brief | — | ✓ | — | — |
+| Reply to own inquiry thread | — | ✓ | ✓ (own studio) | — |
+| Advance inquiry status | — | Close only | Responded, Accepted, Closed (own) | — |
+| Write / update review | — | ✓ (one per studio) | — | — |
+| Report studio / project / review | — | ✓ (any signed-in role) | ✓ | ✓ |
+| Manage own portfolio & profile | — | — | ✓ | — |
+| Admin panel, users, upgrade client → mediator, portfolio status, report resolution, activity log | — | — | — | ✓ |
+
+Enforcement: route-level `ProtectedRoute` + per-action role checks inside `AppContext` (defence in depth, not just hidden UI). Registration cannot influence its assigned role; login does not accept a role parameter.
 
 ---
 
-## 11. Testing & quality assurance
+## 8. Data model
 
-- **Automated API tests** (`npm test`): 10 suites, 100% passing, covering health/discovery, auth & RBAC, registration validation, student-only registration and role-injection resistance, login/session bypass rejection, portfolio upload + validation + ownership, full request/feedback/rating/follow-up lifecycle, admin moderation (role directory, promotion/demotion, self/last-admin guards, admin accept + feedback), directory filtering and alerts (send/list/read scoping).
-- **Manual browser verification:** landing, login (no demo accounts), student dashboard with alerts, portfolio manager, public portfolio, mentor directory, new-request modal, mentor admin review queue, and all admin tabs were exercised in the running production build; console remained free of application errors beyond the expected unauthenticated `/auth/me` 401 probe.
-- **Seed reset:** `node server/src/seed.js --force` restores a clean demo state.
+Persisted as one JSON document in `localStorage` (`vf_db_v1`) with a schema version (`DB_VERSION = 2`), and a separate session (`vf_session_v1`).
 
----
+### 8.1 Entities
 
-## 12. Delivery plan / milestones (actual)
+**User** — `id`, `name`, `email`, `phone`, `role` (`client|mediator|admin`), `city`, `createdAt`, `status` (`active|suspended`), `salt`, `passwordHash`, `savedDesigners[]`, optional `designerId` (for mediators), `lastLoginAt`.
 
-| Phase | Scope | Status |
+**Designer (studio profile)** — `id`, `userId`, `name`, `studio`, `monogram`, `tagline`, `expertise`, `specializations[]`, `bio`, `city`, `state`, `experience` (years), `budgetMin`, `budgetMax` (₹ Lakhs), `styles[]`, `coverImage`, `founded`, `teamSize`, `coaReg`, `iiidId`, `phone`, `email`, `awards[]`, `services[]`, `featured`, `createdAt`, `updatedAt`. Field names keep the `designer` prefix for continuity with projects, reviews and inquiries; the public UI calls these studios/mediators. Message `senderRole` remains `client` or `designer` internally for the studio side of a thread, while the account role is `mediator`.
+
+**Project** — `id`, `designerId`, `title`, `category`, `style`, `location`, `area` (sq.ft.), `year`, `description`, `image`, `materials[]`, `gallery[]`, `status` (`published|flagged|hidden`), `featured`, `createdAt`, `updatedAt`.
+
+**Review** — `id`, `designerId`, `clientId`, `clientName`, `projectTitle`, `title` (headline), `rating` (1–5), `body`, `createdAt`, `updatedAt`; upsert key `(clientId, designerId)`.
+
+**Inquiry** — `id`, `designerId`, `clientId`, `clientName`, `clientEmail`, `clientPhone`, `projectType`, `city`, `area`, `budget` (₹ Lakhs), `timeline`, `requirements`, `status` (`Pending|Responded|Accepted|Closed`), `messages[]` (`id`, `senderId`, `senderRole`, `senderName`, `body`, `at`), `timelineHistory[]` (`status`, `by`, `note`, `at`), `createdAt`, `updatedAt`.
+
+**Report** — `id`, `targetType` (`designer|project|review`), `targetId`, `targetLabel`, `reason`, `details`, `reporterId`, `reporterName`, `status` (`open|resolved|dismissed`), `createdAt`, `resolvedAt`, `resolvedBy`, `resolutionNote`.
+
+**ActivityLog** — `id`, `action`, `actorId`, `actorName`, `targetType`, `targetId`, `targetLabel`, `createdAt`.
+
+### 8.2 State transitions
+
+**Inquiry status** (`updateInquiryStatus`):
+
+| From | Allowed next | Notes |
 | --- | --- | --- |
-| 1. Discovery & planning | Requirements extraction, sitemap, data model, API contract | Done |
-| 2. Backend foundation | DB schema, seed + SVG artwork, auth, validation, uploads, routes | Done |
-| 3. Frontend application | Landing, auth, dashboards, portfolio, directory, requests, feedback, admin | Done |
-| 4. Design system & responsive polish | CSS tokens, components, mobile breakpoints | Done |
-| 5. QA | API test suite, browser walkthrough, bug fixes | Done (10/10 tests passing) |
-| 6. Docs & deployment readiness | README, PRD, Dockerfile, Render blueprint | Done |
-| 7. Public deployment | Live URL on hosting account | Pending owner's hosting credentials |
+| Pending | Responded, Accepted, Closed | Mediator can move directly to Accepted; a mediator reply auto-moves Pending → Responded |
+| Responded | Accepted, Closed | |
+| Accepted | Closed | |
+| Closed | — | Read-only for both sides; replies rejected |
+
+Clients may only set `Closed`. Transitions require an explicit note (default notes supplied by UI; sanitised to 240 chars) and append a history entry with actor name and timestamp. Messages on a Closed inquiry are rejected.
+
+**Project status** (admin `adminSetProjectStatus`): any of `published`, `flagged`, `hidden` → any other. Only `published` is returned by public views.
+
+**Report status** (admin `adminResolveReport`): `open` → `resolved` or `dismissed`, requiring a note 5–300 chars; records resolver and timestamp. Resolved/dismissed reports are terminal.
+
+**Account role** (admin `adminUpgradeToMediator`): active `client` → `mediator`. Validates the actor is an active admin and the target is an active client without an existing mediator profile; creates a default studio profile linked through `designerId`, retains credentials/history, and writes an activity log entry. Throws on invalid targets. Mediators are not downgraded from the UI.
+
+**Account status** (admin `adminSetUserStatus`): `active` ↔ `suspended`. Deleting an account (`adminDeleteUser`) removes the user and cascades: studio profile + projects + reviews for that studio + inquiries for that studio; client inquiries, reviews and reports; admin cannot delete/suspend self and the last admin cannot be removed.
+
+### 8.3 Persistence and portability
+
+- Writes go through `AppContext` actions which validate, sanitise, mutate an immutable copy, persist to `localStorage`, and append an activity log entry where appropriate.
+- `seed.js` exports `DB_VERSION = 2` and `createSeedDatabase()`, hashing the configured admin password asynchronously before the app becomes `ready`. `AppContext.isValidDatabase` requires `value.version === DB_VERSION`; any stored database with another version is discarded and reseeded on boot.
+- To move to a real backend, replace the persistence and action bodies in `AppContext` with API calls using the same payloads, error shapes (`Error` with optional `fields`) and return values; pages and components do not touch `localStorage` directly.
 
 ---
 
-## 13. Risks & mitigations
+## 9. Validation rules (field reference)
 
-| Risk | Mitigation |
-| --- | --- |
-| Low-quality or abusive feedback | Structured required sections, minimum lengths, designer quality ratings, admin hide/restore |
-| Inappropriate portfolio uploads | Cover validation (type, size, signature), admin flag with reason, hide, delete |
-| Fake mentors | Admin verification tick; only verified mentors show the badge; admin can unverify |
-| Role escalation via sign-up | Registration schema drops any `role`/mentor fields; DB always inserts `designer`; only admins can PATCH roles, and the JWT role claim is ignored in favour of the DB row |
-| Unauthorised project review or alerts | Server-side role checks on feedback, status updates and alerts; mentors limited to their own assigned requests/students; admins allowed; students receive 403 |
-| Account abuse | Rate-limited auth, strong password policy, admin suspend/reactivate with immediate session rejection |
-| File upload attacks | MIME allow-list + magic-byte verification + random filenames + 5 MB cap + non-executable static serving + CSP |
-| SQLite limits at scale | Indexed schema, clean data layer; documented PostgreSQL migration path |
+| Field | Rule | Error message (summary) |
+| --- | --- | --- |
+| Email | `^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$`, ≤120 chars, sanitised to `[a-z0-9@._+-]` | Enter a valid email address. |
+| Password | 8–72 chars, upper + lower, digit, special char | Use at least 8 characters. / Include … |
+| Confirm password | Must equal password | Passwords do not match. |
+| Name | `^[A-Za-z][A-Za-z .'-]{1,59}$` | Enter your full name using letters only (2–60 characters). |
+| Indian mobile | `^(?:\+91[\s-]?)?[6-9](?:[\s-]?\d){9}$` | Enter a valid 10-digit Indian mobile number. |
+| City (auth/brief) | Auth: one of six cities; brief: free text ≥2 chars | Choose your city. / Enter the project city. |
+| Studio name (mediator profile) | 2–80 chars | Enter your studio or practice name (2–80 characters). |
+| Tagline | ≥10, ≤140 chars | (field validation) |
+| Bio | 60–1,500 chars | (field validation) |
+| Experience | 0–60 years | (field validation) |
+| Monogram | 1–2 letters, uppercased | (field validation) |
+| Budget range | Both finite, min ≥1, max ≤5000, min ≤ max | Minimum budget must be at least ₹1 Lakh. / … |
+| Image URLs (cover, project, gallery) | Absolute `https://`, real hostname (not localhost or raw IPv4), ≤600 chars | Enter a valid https:// image URL. |
+| Case file description | 60–1,200 chars | Write at least 60 characters … |
+| Materials | 1–8 items, each ≥2 chars; gallery ≤4 URLs | List at least one material or finish. |
+| Project title | 3–80 chars | Project title must be at least 3 characters. |
+| Project area | 100–10,00,000 sq.ft. | Area must be between 100 and 10,00,000 sq.ft. |
+| Project year | Integer, 1980 … current year + 1 | Year must be between 1980 and … |
+| Brief area / budget | Area 100–10,00,000; budget ₹1–5,000 Lakhs | Enter a budget between ₹1 Lakh and ₹5,000 Lakhs. |
+| Brief requirements | 30–1,200 chars | Describe your requirements in at least 30 characters. |
+| Review headline / body | 4–80 chars / 20–1,200 chars; rating 1–5 | Title must be 4–80 characters. / Share at least 20 characters … |
+| Report reason / details | One of six reasons / 10–600 chars | Describe the issue in at least 10 characters. |
+| Report resolution note | 5–300 chars | Add a short note explaining the outcome (at least 5 characters). |
+| Message body | Non-empty, sanitised, capped | (composer validation) |
+
+Sanitisation: all text and multiline values pass through `sanitizeText`/`sanitizeMultiline` in `lib/security.js`; emails through `sanitizeEmail`; phones through `sanitizePhone`.
 
 ---
 
-## 14. Future enhancements
+## 10. Security requirements
 
-1. Email notifications and weekly mentor digest alongside the in-app alerts inbox.
-2. Inline comments on specific project images / annotated feedback.
-3. Mentor calendar and paid priority reviews.
-4. Public mentor reviews and richer analytics for designers (portfolio views, request conversion).
-5. PostgreSQL + object storage for multi-instance production scale.
-6. AI-assisted feedback drafting and portfolio summaries as a mentor productivity aid.
+1. **Password storage:** never plain text. Random 16-byte salt per account (`crypto.getRandomValues`), salted SHA-256 digest via Web Crypto with a static application pepper; constant-time comparison. Passwords never logged and never persisted in plain text in user records or activity logs. The single seeded admin password is configured via `VITE_ADMIN_PASSWORD` / `authConfig.js`, hashed at seed time and **never rendered anywhere in the UI**; there is no demo-account credential list in the bundle.
+2. **Sessions:** opaque random token, user id, issued/expiry timestamps, 12-hour TTL; validated on boot and on each auth-sensitive route; cleared on expiry, logout, suspension or deletion.
+3. **RBAC:** private routes wrapped in `ProtectedRoute roles=[…]`; every admin/mediator/client mutation re-checks the acting user's role and resource ownership in `AppContext` before mutating (e.g. a mediator can only respond to inquiries addressed to their own studio; clients cannot reply as the mediator; admin functions throw for non-admins or suspended admins; `adminUpgradeToMediator` requires a target with role `client`).
+4. **Registration hardening:** `register()` ignores caller-supplied `role`, `studio` or `inviteCode` values and always writes `role: 'client'`; `login({ email, password })` does not accept or validate a role. There is no admin signup path and no invite code.
+5. **XSS prevention:** no `dangerouslySetInnerHTML` anywhere; React text rendering only; sanitisation strips tags (including nested-tag reassembly attempts), script-bearing URL schemes and inline event handlers; image `src` restricted to validated https URLs and rendered via `<img>`; gallery text never inserted as HTML.
+6. **Open redirect prevention:** `safeRedirect` only permits same-origin absolute paths not starting with `/auth` and containing no scheme or backslash.
+7. **Input integrity:** field-level validation both in forms (before submit, for UX) and in context actions (authoritative); numeric fields checked for finiteness and bounds; enums restricted to allowed lists.
+8. **Authorization-aware data exposure:** public pages only read `published` projects; session state never leaks credentials; admin table never displays password material.
+9. **Safe dependencies / headers:** no external scripts beyond Google Fonts CSS and Unsplash image hosts; no analytics or trackers.
+10. **Deployment hardening (for production):** HTTPS, HSTS/CSP (`img-src` limited to self + `images.unsplash.com`, `connect-src` limited to the API), server-side auth and hashing (argon2/bcrypt), rate limiting, email verification, RLS on the database. The current client-side enforcement is appropriate for a zero-backend prototype only.
+
+---
+
+## 11. Design system and motion
+
+### 11.1 Visual language
+
+- Editorial annual / architecture magazine aesthetic; warm, paper-like surfaces; generous whitespace; asymmetric 12-column grids; sharp corners throughout (no rounded cards); hairline rules as separators.
+- Palette: alabaster/stone `#F5F3EF` and paper `#FBF9F5`, ink `#18181B` (+ soft `#34343A`, muted `#6B6862`), terracotta clay `#A65E46` (+ deep `#874633`, light `#C9856C`, wash `#EFE3DC`), bronze `#B45309`, hairline `#E5E0D8`, forest `#33413A` for positive/verified accents. No purple/indigo gradients, no generic SaaS cards.
+- Typography: Cormorant Garamond for display (weights 300–700, italic used for clay accent words), Plus Jakarta Sans for UI and body. Eyebrows are 9–11px uppercase with 0.22em tracking; numbered section markers use italic display numerals.
+- Tone of voice: considered, specific, Indian context (cities, COA/IIID, ₹ Lakhs, karigars, material palettes); zero lorem ipsum or placeholder copy.
+- Imagery: verified Unsplash architectural photographs (direct `images.unsplash.com/photo-…` URLs); hover zoom on cards; dark gradient overlays for legible overlays; `SmartImage` local SVG fallback on failure.
+- Components: buttons (primary ink, outline, clay, light-on-dark, small variants), fields with uppercase labels, error/hint styles, chips, badges with status dots, editorial tables, tabs, empty states, modals, confirm dialog, toasts.
+
+### 11.2 Motion
+
+- Shared ease `[0.22, 1, 0.36, 1]` (`EASE_EDITORIAL`).
+- `Reveal` / `RevealLine`: fade-and-rise scroll reveals with stagger for lists and grids; `viewport={{ once: true }}`.
+- Page transitions: each route remounts a `motion.main` that fades and rises in (exit-phase transitions deliberately omitted for auth-redirect robustness).
+- Shared-layout indicators: `layoutId` for dashboard tabs, status filter pills, auth mode tabs and view toggles.
+- Interaction: underline grow on editorial links, image zoom on card hover, arrow nudges, animated pipeline/city bars, modal fade/scale, toast slide-in.
+- Respects `prefers-reduced-motion` (CSS override disabling animations/transitions for users who request it).
+
+### 11.3 Accessibility checklist
+
+- Skip-to-content link; landmark elements (`header`, `nav`, `main#main-content`, `footer`); single `h1` per page with logical heading order.
+- All form controls have `<label>`/`aria-label`; invalid fields use `aria-invalid` and errors use `role="alert"`; hint text linked by proximity.
+- Dialog semantics (`role="dialog"`, `aria-modal`, labelled title, Escape and backdrop close, focus handling, body scroll lock).
+- Tabs use `role="tablist"`, `role="tab"`, `aria-selected`, `aria-controls`; toggle chips use `aria-pressed`; live regions announce toast and result counts.
+- Visible focus-visible outlines; colour is never the only signal (status includes text labels and dots).
+
+---
+
+## 12. Seed data inventory
+
+| Entity | Count | Notes |
+| --- | --- | --- |
+| Users | 1 | Single active administrator from `client/src/utils/authConfig.js` (`VITE_ADMIN_NAME`, `VITE_ADMIN_EMAIL`, `VITE_ADMIN_PASSWORD`; defaults documented in README). No seeded client, mediator or designer accounts; no demo logins. |
+| Studios / designer profiles | 0 | Created when the admin upgrades a client to mediator; default profile uses `<FirstName> & Co.`, monogram, account city, default cover image, "Verification pending" COA and starter copy. |
+| Projects | 0 | Published by mediators from the Portfolio tab; public pages show only `published`. |
+| Reviews | 0 | Written by signed-in clients from a studio profile; Guest book hidden on Home until reviews exist. |
+| Inquiries | 0 | Created by clients through `/inquiry`; flow verified end to end. |
+| Reports | 0 | Created from ReportModal; resolved/dismissed by the admin. |
+| Activity log | 1 | A single "initialised" system entry recording the seed timestamp. |
+
+Reference dates are generated relative to the current date at seed time. `DB_VERSION = 2`; any older stored database (e.g. the earlier demo seed with six studios and demo accounts) is discarded and reseeded on boot. To restore the pristine seed, clear `vf_db_v1` and `vf_session_v1` in DevTools → Application → Local Storage and reload.
+
+---
+
+## 13. Non-functional requirements and deployment
+
+- **Performance:** Vite production build with split chunks for React (~139 KB), motion (~122 KB), icons (~23 KB), router (~23 KB), vendor (~4 KB) and main app (~295 KB); CSS ~62 KB. Images lazy-loaded (`loading="lazy"`, `decoding="async"`) except priority hero images.
+- **Responsive:** verified at compact desktop and designed mobile-first for 360 px and up; grids collapse 3→2→1 columns, dashboards master–detail stack, tables scroll horizontally, mobile nav is a full-screen overlay.
+- **Browser support:** modern evergreen browsers with Web Crypto (`crypto.subtle`) and `localStorage`.
+- **Resilience:** remote image failures swap to a local SVG; unknown studio ids, missing query params, empty directories, older datastore versions and expired/deleted sessions are handled gracefully; localStorage parse failures fall back to reseeding.
+- **Deployment target:** static Vite SPA. `vercel.json` sets install `npm --prefix client install`, build `npm --prefix client run build`, output `client/dist`, and rewrites non-asset routes to `/index.html`.
+- **Deployment status:** **NOT deployed.** The workspace's `.vercel` is linked to a previous, unrelated application; deploying without confirmation would overwrite that live project. Before deploying, set `VITE_ADMIN_NAME`, `VITE_ADMIN_EMAIL` and `VITE_ADMIN_PASSWORD` in the hosting project's environment variables so the seeded admin is not the documented default. Once the user confirms the target (existing or new Vercel project, or another host), deploy and add the live URL to the README and this PRD. Verify: deep-link refresh on `/designers/<id>` and `/admin`, fonts/images loading, admin sign-in with the configured credentials, client signup, and the admin upgrade → mediator desk flow on the deployed URL.
+
+---
+
+## 14. Limitations and future roadmap
+
+### Known limitations (by design for this build)
+- Data is browser-local: clearing storage or switching devices loses a user's changes; there is no cross-device sync or shared multi-user database.
+- Password hashing, sessions and role checks run in the browser and protect against casual misuse and demonstrate secure patterns, but a production system must repeat all of these on a trusted server.
+- The default administrator credentials are documented for local evaluation in the README and live in `authConfig.js`; real deployments must override all `VITE_ADMIN_*` values and never publish those credentials.
+- Mediator onboarding is manual by design: the request happens on WhatsApp and the admin performs the upgrade. There is no self-service mediator signup.
+- Images are hotlinked from Unsplash; a production launch should use a licensed, self-hosted media library or upload pipeline.
+- "Post-a-project" matching, messaging notifications/email, payments, and real document uploads are out of scope.
+
+### Roadmap
+1. **Backend phase:** REST/GraphQL API + relational database (Users, Studios, Projects, Media, Reviews, Inquiries, Messages, Reports, ActivityLogs); replace `AppContext` persistence with API calls; server-side sessions/JWT, argon2 hashing, RBAC middleware, rate limiting, audit logging server-side.
+2. **Media:** authenticated uploads to object storage/CDN with image validation and responsive transforms; project gallery ordering.
+3. **Communication:** email/in-app notifications for new briefs, replies and status changes; read receipts; optional WhatsApp Business API integration for mediator requests and verification states.
+4. **Discovery enhancements:** saved searches, map view, more Indian cities, verified credentials workflow.
+5. **Trust & safety:** structured report workflow with statuses beyond open/resolved/dismissed, reviewer notes audit, appeals.
+6. **Admin analytics:** time-series trends, review moderation queue, featured-studio curation.
+7. **Quality:** Playwright end-to-end tests across the three roles in CI, accessibility audit (axe), Lighthouse budgets.
+8. **Deployment:** release to the confirmed hosting project with domain, HTTPS, CSP and monitoring; add the live link to the README and PRD.
+
+---
+
+## 15. Acceptance checklist
+
+| Requirement | Evidence | Status |
+| --- | --- | --- |
+| 6–8 interconnected pages | 8 pages + 404; routes in `App.jsx`; cross-links throughout | ✓ |
+| Working portfolio display and inquiry flow | Public portfolio with case-file lightbox and onboarding empty state; 2-step brief → dashboard thread → mediator reply/accept/close | ✓ verified in browser |
+| Realistic portfolio examples | Editorial Indian architecture/interior design presentation, six cities, COA/IIID credentials, ₹ Lakh budgets, Unsplash photography; clean seed per latest auth requirements, portfolio populated by upgraded mediators | ✓ |
+| Validation and secure authentication | Field validators, salted SHA-256, sessions with TTL, sanitisation, RBAC, safe redirects, client-only signup, 24 unit tests | ✓ |
+| Client-only signup, no demo accounts, single seeded admin | `Auth.jsx` has no role picker/demo UI; `register()` forces `role: 'client'`; `seed.js` creates only the env-configurable admin; verified in browser and tests | ✓ |
+| Mediator WhatsApp CTA and admin upgrade flow | Exact CTA copy/link/attributes below auth form; Admin → Users → Upgrade creates studio profile and opens mediator desk; verified in browser and tests | ✓ |
+| Fully tested | `npm test` 24/24 pass; `npm run build` succeeds; manual browser QA across all roles; QA bugs fixed | ✓ |
+| Portal KPIs | 5 KPI cards with formulas in §3, live from datastore | ✓ |
+| PRD document | This document (`docs/PRD.md`) | ✓ |
+| Live deployed link | Awaiting explicit user confirmation of deployment target | Pending |

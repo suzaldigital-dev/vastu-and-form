@@ -1,21 +1,16 @@
 {
-  "name": "unified-mentor-portfolio-review",
+  "name": "vastu-and-form-portal",
   "version": "1.0.0",
   "private": true,
-  "author": "Suzal Grover",
-  "description": "Portfolio Review & Creative Mentorship Platform — Unified Mentor internship project",
+  "description": "Vastu & Form — Architect & Interior Designer Portfolio & Client Connect Portal (Unified Mentor internship project)",
   "scripts": {
-    "install:all": "npm install && npm --prefix server install && npm --prefix client install",
-    "dev": "concurrently -k -n server,client -c green,cyan \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
+    "install:all": "npm install && npm --prefix client install",
+    "dev": "npm --prefix client run dev",
     "build": "npm --prefix client run build",
-    "start": "npm --prefix server start",
-    "seed": "npm --prefix server run seed",
-    "test": "npm --prefix server test"
-  },
-  "devDependencies": {
-    "concurrently": "^9.1.0"
+    "preview": "npm --prefix client run preview",
+    "test": "npm --prefix client test"
   },
   "engines": {
-    "node": ">=22.5.0"
+    "node": ">=20"
   }
 }

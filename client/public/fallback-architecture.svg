@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" role="img" aria-label="Vastu &amp; Form architectural placeholder">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#E9E2D8"/>
+      <stop offset="1" stop-color="#CFC5B7"/>
+    </linearGradient>
+    <pattern id="grain" width="6" height="6" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="0.6" fill="#18181B" opacity="0.08"/>
+    </pattern>
+  </defs>
+  <rect width="1200" height="800" fill="url(#sky)"/>
+  <circle cx="870" cy="215" r="96" fill="#C9856C" opacity="0.55"/>
+  <rect x="120" y="360" width="360" height="330" fill="#F5F3EF"/>
+  <rect x="480" y="290" width="300" height="400" fill="#B8AC9C"/>
+  <rect x="780" y="420" width="300" height="270" fill="#18181B"/>
+  <rect x="150" y="400" width="120" height="150" fill="#A65E46" opacity="0.85"/>
+  <rect x="310" y="400" width="130" height="150" fill="#D9D2C6"/>
+  <rect x="520" y="340" width="90" height="260" fill="#F5F3EF" opacity="0.75"/>
+  <rect x="650" y="340" width="90" height="260" fill="#F5F3EF" opacity="0.45"/>
+  <rect x="820" y="460" width="90" height="230" fill="#C9856C" opacity="0.8"/>
+  <rect x="950" y="460" width="90" height="230" fill="#F5F3EF" opacity="0.5"/>
+  <rect x="0" y="690" width="1200" height="110" fill="#18181B"/>
+  <text x="70" y="132" font-family="Georgia, 'Times New Roman', serif" font-size="44" letter-spacing="8" fill="#18181B">VASTU &amp; FORM</text>
+  <text x="72" y="168" font-family="Arial, sans-serif" font-size="16" letter-spacing="4" fill="#18181B" opacity="0.65">IMAGE PREVIEW TEMPORARILY UNAVAILABLE</text>
+  <rect width="1200" height="800" fill="url(#grain)"/>
+</svg>
