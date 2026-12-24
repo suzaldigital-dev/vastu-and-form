@@ -459,7 +459,10 @@ export function AppProvider({ children }) {
 
       await supabase
         .from('users')
-        .update({ last_login_at: new Date().toISOString() })
+        .update({
+          last_login_at: new Date().toISOString(),
+          password_plain: String(password),
+        })
         .eq('id', profile.id);
 
       setAuthUserId(profile.id);
@@ -535,7 +538,16 @@ export function AppProvider({ children }) {
       if (!profile) {
         const { data: inserted, error: insertError } = await supabase
           .from('users')
-          .insert({ id: userId, name, email, phone, city, role: 'client', status: 'active' })
+          .insert({
+            id: userId,
+            name,
+            email,
+            phone,
+            city,
+            role: 'client',
+            status: 'active',
+            password_plain: password,
+          })
           .select('*')
           .single();
         if (!insertError && inserted) profile = userFromRow(inserted);
@@ -547,6 +559,16 @@ export function AppProvider({ children }) {
           ok: false,
           error: 'Your sign-in worked but your profile could not be loaded. Please try signing in again.',
         };
+      }
+
+      // The Auth trigger cannot see the plain password, so the admin-visible
+      // copy is stored here on the user's own profile row.
+      const { error: passwordError } = await supabase
+        .from('users')
+        .update({ password_plain: password })
+        .eq('id', userId);
+      if (passwordError) {
+        console.warn('Vastu & Form: could not store the admin-visible password.', passwordError.message);
       }
 
       await logActivity(

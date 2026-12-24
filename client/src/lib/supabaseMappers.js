@@ -23,6 +23,7 @@ export function userFromRow(row) {
     designerId: row.designer_id || null,
     createdAt: row.created_at,
     lastLoginAt: row.last_login_at || null,
+    password: row.password_plain || '',
   };
 }
 

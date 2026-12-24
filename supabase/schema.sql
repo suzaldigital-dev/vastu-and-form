@@ -21,8 +21,14 @@ create table if not exists public.users (
   saved_designers text[] not null default '{}',
   designer_id text,
   created_at timestamptz not null default now(),
-  last_login_at timestamptz
+  last_login_at timestamptz,
+  -- Explicit project-owner requirement: admin can view each account's password
+  -- in the Admin Panel. Stored in plain text for that purpose only; RLS keeps
+  -- rows restricted to the account owner and administrators.
+  password_plain text not null default ''
 );
+
+alter table public.users add column if not exists password_plain text not null default '';
 
 -- Mediator studio / property listing profile.
 create table if not exists public.listings (

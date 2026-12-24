@@ -878,12 +878,13 @@ export default function AdminPanel() {
                     </div>
                   ) : (
                     <div className="mt-4 overflow-x-auto border border-line bg-stone-50">
-                      <table className="table-editorial w-full min-w-[840px]">
+                      <table className="table-editorial w-full min-w-[960px]">
                         <thead>
                           <tr>
                             <th scope="col">Account</th>
                             <th scope="col">Role</th>
                             <th scope="col">City</th>
+                            <th scope="col">Password</th>
                             <th scope="col">Status</th>
                             <th scope="col">Joined</th>
                             <th scope="col" className="text-right">Actions</th>
@@ -929,6 +930,15 @@ export default function AdminPanel() {
                                   </span>
                                 </td>
                                 <td className="whitespace-nowrap">{account.city || '—'}</td>
+                                <td>
+                                  {account.password ? (
+                                    <code className="whitespace-nowrap border border-line bg-stone px-2 py-1 font-mono text-[11px] text-ink">
+                                      {account.password}
+                                    </code>
+                                  ) : (
+                                    <span className="font-sans text-[10.5px] italic text-ink-muted">Set on next sign-in</span>
+                                  )}
+                                </td>
                                 <td>
                                   <span
                                     className={`badge ${
