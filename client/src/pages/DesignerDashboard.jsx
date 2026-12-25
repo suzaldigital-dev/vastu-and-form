@@ -192,7 +192,11 @@ function ProjectFormModal({ open, onClose, onSubmit, initialProject }) {
 
     setBusy(true);
     try {
-      await onSubmit(initialProject?.id || null, payload);
+      if (isEdit) {
+        await onSubmit(initialProject.id, payload);
+      } else {
+        await onSubmit(payload);
+      }
       onClose();
     } catch (error) {
       if (error.fields) setErrors(error.fields);
