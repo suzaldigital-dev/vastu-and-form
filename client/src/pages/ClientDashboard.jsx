@@ -654,8 +654,8 @@ export default function ClientDashboard() {
                           </h2>
                         </div>
                         <p className="max-w-md font-sans text-[12px] leading-relaxed text-ink-muted sm:text-right">
-                          Saved studios stay on this device. Open a profile to send a brief or remove it from your
-                          list.
+                          Saved studios stay on your account across devices. Open a profile to send a brief or
+                          remove it from your list.
                         </p>
                       </div>
                       <div>
@@ -768,7 +768,7 @@ export default function ClientDashboard() {
         </div>
       </section>
 
-      <Modal open={compareOpen} onClose={() => setCompareOpen(false)} labelledBy="compare-saved">
+      <Modal open={compareOpen} onClose={() => setCompareOpen(false)} labelledBy="compare-saved" size="max-w-3xl">
         <div className="p-6 pt-8 sm:p-8">
           <p className="eyebrow text-clay">Saved studios</p>
           <h2 id="compare-saved" className="mt-3 font-display text-[34px] font-semibold leading-[1.05] tracking-[-0.02em] text-ink">
@@ -778,24 +778,24 @@ export default function ClientDashboard() {
             <p className="mt-4 font-sans text-[13px] text-ink-muted">Select studios from the list to compare.</p>
           ) : (
             <div className="mt-6 overflow-x-auto border border-line bg-stone-50">
-              <table className="w-full min-w-[560px] text-left">
+              <table className="w-full min-w-[620px] text-left">
                 <thead>
-                  <tr>
-                    <th scope="col">Studio</th>
-                    <th scope="col">City</th>
-                    <th scope="col">Budget</th>
-                    <th scope="col">Experience</th>
-                    <th scope="col">Styles</th>
+                  <tr className="bg-stone">
+                    <th scope="col" className="px-4 py-3 font-sans text-[9px] font-semibold uppercase tracking-editorial text-ink-muted">Studio</th>
+                    <th scope="col" className="px-4 py-3 font-sans text-[9px] font-semibold uppercase tracking-editorial text-ink-muted">City</th>
+                    <th scope="col" className="px-4 py-3 font-sans text-[9px] font-semibold uppercase tracking-editorial text-ink-muted">Budget</th>
+                    <th scope="col" className="px-4 py-3 font-sans text-[9px] font-semibold uppercase tracking-editorial text-ink-muted">Experience</th>
+                    <th scope="col" className="px-4 py-3 font-sans text-[9px] font-semibold uppercase tracking-editorial text-ink-muted">Styles</th>
                   </tr>
                 </thead>
                 <tbody>
                   {compareDesigners.map((designer) => (
                     <tr key={designer.id}>
-                      <td className="border-t border-line px-4 py-3 font-sans text-[12px] font-semibold text-ink">{designer.studio}</td>
-                      <td className="border-t border-line px-4 py-3 font-sans text-[12px] text-ink-muted">{designer.city || '—'}</td>
-                      <td className="border-t border-line px-4 py-3 font-sans text-[12px] text-ink-muted">{formatBudgetRange(designer.budgetMin, designer.budgetMax)}</td>
-                      <td className="border-t border-line px-4 py-3 font-sans text-[12px] text-ink-muted">{designer.experience} yrs</td>
-                      <td className="border-t border-line px-4 py-3 font-sans text-[12px] text-ink-muted">{designer.styles.join(', ') || '—'}</td>
+                      <td className="whitespace-nowrap border-t border-line bg-stone-50 px-4 py-3 font-sans text-[12px] font-semibold text-ink">{designer.studio}</td>
+                      <td className="whitespace-nowrap border-t border-line bg-stone-50 px-4 py-3 font-sans text-[12px] text-ink-muted">{designer.city || '—'}</td>
+                      <td className="whitespace-nowrap border-t border-line bg-stone-50 px-4 py-3 font-sans text-[12px] text-ink-muted">{formatBudgetRange(designer.budgetMin, designer.budgetMax)}</td>
+                      <td className="whitespace-nowrap border-t border-line bg-stone-50 px-4 py-3 font-sans text-[12px] text-ink-muted">{designer.experience} yrs</td>
+                      <td className="border-t border-line bg-stone-50 px-4 py-3 font-sans text-[12px] text-ink-muted">{designer.styles.join(', ') || '—'}</td>
                     </tr>
                   ))}
                 </tbody>
