@@ -280,21 +280,6 @@ export function AppProvider({ children }) {
     }
   }, []);
 
-  const markInquiryRead = useCallback(
-    async (inquiryId) => {
-      if (!supabase || !account || !isUuid(account.id)) return { ok: true };
-      const { error } = await supabase
-        .from('inquiry_reads')
-        .upsert(
-          { inquiry_id: inquiryId, user_id: account.id, last_read_at: new Date().toISOString() },
-          { onConflict: 'inquiry_id,user_id' },
-        );
-      if (error) throw new Error(error.message || 'The read receipt could not be saved.');
-      return { ok: true };
-    },
-    [account],
-  );
-
   const subscribeNewsletter = useCallback(
     async (email) => {
       if (!supabase) return { ok: false, error: 'The portal backend is not configured.' };
@@ -409,6 +394,21 @@ export function AppProvider({ children }) {
   }, [db, authUserId]);
 
   const user = account;
+
+  const markInquiryRead = useCallback(
+    async (inquiryId) => {
+      if (!supabase || !account || !isUuid(account.id)) return { ok: true };
+      const { error } = await supabase
+        .from('inquiry_reads')
+        .upsert(
+          { inquiry_id: inquiryId, user_id: account.id, last_read_at: new Date().toISOString() },
+          { onConflict: 'inquiry_id,user_id' },
+        );
+      if (error) throw new Error(error.message || 'The read receipt could not be saved.');
+      return { ok: true };
+    },
+    [account],
+  );
 
   const designerProfile = useMemo(() => {
     if (!db || !account || account.role !== 'mediator') return null;
