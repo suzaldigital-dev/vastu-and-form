@@ -124,6 +124,24 @@ export function consultationFromRow(row) {
   };
 }
 
+export function consultationToRow(consultation) {
+  return {
+    id: consultation.id,
+    designer_id: consultation.designerId,
+    client_id: consultation.clientId,
+    client_name: consultation.clientName || '',
+    client_email: consultation.clientEmail || '',
+    client_phone: consultation.clientPhone || '',
+    preferred_date: consultation.preferredDate,
+    preferred_slot: consultation.preferredSlot,
+    mode: consultation.mode || 'In-person',
+    notes: consultation.notes || '',
+    status: consultation.status || 'Requested',
+    created_at: consultation.createdAt || new Date().toISOString(),
+    updated_at: consultation.updatedAt || new Date().toISOString(),
+  };
+}
+
 export function projectFromRow(row) {
   if (!row) return null;
   return {

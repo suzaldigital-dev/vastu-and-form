@@ -32,6 +32,7 @@ import {
 } from '../lib/validators';
 import { isSupabaseConfigured, supabase } from '../lib/supabaseClient';
 import {
+  consultationToRow,
   EMPTY_DATABASE,
   inquiryToRow,
   listingToRow,
@@ -1261,7 +1262,7 @@ export function AppProvider({ children }) {
         updatedAt: new Date().toISOString(),
       };
 
-      const { error } = await supabase.from('consultation_requests').insert(consultation);
+      const { error } = await supabase.from('consultation_requests').insert(consultationToRow(consultation));
       if (error) throw new Error(error.message || 'The visit request could not be sent.');
 
       await logActivity(account, `Requested a site visit with ${designer.studio}.`, 'consultation', `${date} · ${payload.preferredSlot}`);

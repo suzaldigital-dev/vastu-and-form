@@ -1343,42 +1343,44 @@ export default function AdminPanel() {
                 </motion.div>
               )}
 
-              {/* Studio visibility and feature controls */}
-              <div className="mt-8 border border-line bg-stone-50 p-5 sm:p-7">
-                <PanelHeading
-                  eyebrow="Studio controls"
-                  title="Featured studios"
-                  description="Feature practices for the Home section, and list or unlist them from public viewing."
-                />
-                <div className="mt-6 space-y-3">
-                  {designers.map((designer) => (
-                    <div key={designer.id} className="flex flex-wrap items-center justify-between gap-3 border border-line px-4 py-3">
-                      <div className="min-w-0">
-                        <p className="font-sans text-[13px] font-semibold text-ink">{designer.studio}</p>
-                        <p className="font-sans text-[10.5px] text-ink-muted">
-                          {designer.city || '—'} · {designer.listed ? 'Listed' : 'Unlisted'}
-                        </p>
+              {/* Studio visibility and feature controls (portfolios tab only) */}
+              {tab === 'portfolios' && (
+                <div className="mt-8 border border-line bg-stone-50 p-5 sm:p-7">
+                  <PanelHeading
+                    eyebrow="Studio controls"
+                    title="Featured studios"
+                    description="Feature practices for the Home section, and list or unlist them from public viewing."
+                  />
+                  <div className="mt-6 space-y-3">
+                    {designers.map((designer) => (
+                      <div key={designer.id} className="flex flex-wrap items-center justify-between gap-3 border border-line px-4 py-3">
+                        <div className="min-w-0">
+                          <p className="font-sans text-[13px] font-semibold text-ink">{designer.studio}</p>
+                          <p className="font-sans text-[10.5px] text-ink-muted">
+                            {designer.city || '—'} · {designer.listed ? 'Listed' : 'Unlisted'}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleListingFeature(designer.id, designer, !designer.featured)}
+                            className="border border-line px-3 py-2 font-sans text-[9px] font-semibold uppercase tracking-editorial text-ink transition-colors hover:border-ink hover:bg-ink hover:text-stone-50"
+                          >
+                            {designer.featured ? 'Unfeature' : 'Feature'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleListingListed(designer.id, designer, !designer.listed)}
+                            className="border border-line px-3 py-2 font-sans text-[9px] font-semibold uppercase tracking-editorial text-ink-muted transition-colors hover:border-clay hover:text-clay-deep"
+                          >
+                            {designer.listed ? 'Unlist' : 'List'}
+                          </button>
+                        </div>
                       </div>
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleListingFeature(designer.id, designer, !designer.featured)}
-                          className="border border-line px-3 py-2 font-sans text-[9px] font-semibold uppercase tracking-editorial text-ink transition-colors hover:border-ink hover:bg-ink hover:text-stone-50"
-                        >
-                          {designer.featured ? 'Unfeature' : 'Feature'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleListingListed(designer.id, designer, !designer.listed)}
-                          className="border border-line px-3 py-2 font-sans text-[9px] font-semibold uppercase tracking-editorial text-ink-muted transition-colors hover:border-clay hover:text-clay-deep"
-                        >
-                          {designer.listed ? 'Unlist' : 'List'}
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* ================= REVIEWS ================= */}
               {tab === 'reviews' && (

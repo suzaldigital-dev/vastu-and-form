@@ -300,12 +300,13 @@ function ReviewForm({ designer, projects, reviews, user, onSubmit }) {
         {existing && (
           <span className="badge border-line bg-stone text-ink-muted">
             <BadgeCheck size={12} strokeWidth={1.6} aria-hidden="true" />
-            Your review is live
+            {existing.status === 'published' ? 'Your review is live' : 'Pending moderation'}
           </span>
         )}
       </div>
       <p className="mt-2.5 font-sans text-[12px] leading-relaxed text-ink-muted">
-        One review per client per studio. You can edit it whenever your experience changes. Plain text only.
+        One review per client per studio. New and edited reviews are checked by the moderation desk before they
+        appear in the guest book. Plain text only.
       </p>
 
       <div className="mt-6 space-y-5">
@@ -396,7 +397,7 @@ function ReviewForm({ designer, projects, reviews, user, onSubmit }) {
 
       <div className="mt-6 flex flex-wrap items-center justify-between gap-4">
         <p className="font-sans text-[10.5px] leading-relaxed text-ink-muted">
-          Published instantly under your account name, {user.name}.
+          Submitted for moderation under your account name, {user.name}.
         </p>
         <button type="submit" disabled={busy} className="btn btn-primary btn-sm">
           <span className="relative z-10">{existing ? 'Update review' : 'Publish review'}</span>
@@ -531,7 +532,11 @@ export default function DesignerProfile() {
 
   async function handleReviewSubmit(payload) {
     const result = await submitReview(payload);
-    notify(result.updated ? 'Your review has been updated.' : 'Your review is now live in the guest book.');
+    notify(
+      result.updated
+        ? 'Your review has been updated and sent for moderation.'
+        : 'Your review has been submitted for moderation.',
+    );
     return result;
   }
 
@@ -1075,8 +1080,8 @@ export default function DesignerProfile() {
                 </div>
               </div>
               <p className="mt-5 font-sans text-[11.5px] leading-relaxed text-ink-muted">
-                Reviews are written by registered clients and published under their account name. One review per
-                studio, editable at any time.
+                Reviews are written by registered clients, checked by the moderation desk and published under their
+                account name. One review per studio, editable at any time.
               </p>
             </Reveal>
 
@@ -1198,10 +1203,10 @@ export default function DesignerProfile() {
         onClose={() => setReportOpen(false)}
         target={reportTarget}
       />
-      <Modal open={bookingOpen} onClose={() => setBookingOpen(false)} labelledBy="booking-date" size="max-w-lg">
+      <Modal open={bookingOpen} onClose={() => setBookingOpen(false)} labelledBy="booking-title" size="max-w-lg">
         <div className="p-6 pt-8 sm:p-8">
           <p className="eyebrow text-clay">Site visit request</p>
-          <h2 id="booking-date" className="mt-3 font-display text-[34px] font-semibold leading-[1.05] tracking-[-0.02em] text-ink">
+          <h2 id="booking-title" className="mt-3 font-display text-[34px] font-semibold leading-[1.05] tracking-[-0.02em] text-ink">
             Visit <span className="font-light italic text-clay">{designer.studio}</span>
           </h2>
           <p className="mt-3 max-w-md font-sans text-[13px] leading-relaxed text-ink-muted">
