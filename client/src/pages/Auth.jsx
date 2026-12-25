@@ -537,8 +537,8 @@ export default function Auth() {
 
             <p className="mt-3.5 flex items-start gap-2 font-sans text-[11px] leading-relaxed text-ink-muted">
               <ShieldCheck size={13} strokeWidth={1.6} className="mt-0.5 shrink-0 text-clay" aria-hidden="true" />
-              Passwords are handled securely by Supabase Auth and never stored in this app. Accounts, listings and
-              inquiries sync across your devices in real time.
+              Sign-in is handled by Supabase Auth. Accounts, listings and inquiries sync across your devices in
+              real time.
             </p>
           </form>
 
