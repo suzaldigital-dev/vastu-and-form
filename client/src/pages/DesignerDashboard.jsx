@@ -25,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import SmartImage from '../components/SmartImage';
+import ImageUploadField from '../components/ImageUploadField';
 import Modal from '../components/Modal';
 import ConfirmDialog from '../components/ConfirmDialog';
 import EmptyState from '../components/EmptyState';
@@ -55,6 +56,7 @@ const TABS = [
   { id: 'inquiries', label: 'Client inquiries' },
   { id: 'portfolio', label: 'Portfolio' },
   { id: 'profile', label: 'Studio profile' },
+  { id: 'visits', label: 'Site visits' },
 ];
 
 const PROJECT_STATUS_META = {
@@ -113,20 +115,36 @@ const emptyProjectForm = () => ({
   gallery: '',
 });
 
-function ProjectFormModal({ open, onClose, onAdd }) {
+function projectFormFrom(project) {
+  return {
+    title: project.title || '',
+    category: project.category || PROJECT_CATEGORIES[0],
+    style: project.style || STYLES[0],
+    location: project.location || '',
+    area: String(project.area ?? ''),
+    year: String(project.year ?? new Date().getFullYear()),
+    description: project.description || '',
+    image: project.image || '',
+    materials: (project.materials || []).join(', '),
+    gallery: (project.gallery || []).join('\n'),
+  };
+}
+
+function ProjectFormModal({ open, onClose, onSubmit, initialProject }) {
   const [form, setForm] = useState(emptyProjectForm);
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [busy, setBusy] = useState(false);
+  const isEdit = Boolean(initialProject);
 
   useEffect(() => {
     if (open) {
-      setForm(emptyProjectForm());
+      setForm(initialProject ? projectFormFrom(initialProject) : emptyProjectForm());
       setErrors({});
       setFormError('');
       setBusy(false);
     }
-  }, [open]);
+  }, [open, initialProject]);
 
   function update(field, value) {
     setForm((previous) => ({ ...previous, [field]: value }));
@@ -174,11 +192,11 @@ function ProjectFormModal({ open, onClose, onAdd }) {
 
     setBusy(true);
     try {
-      await onAdd(payload);
+      await onSubmit(initialProject?.id || null, payload);
       onClose();
     } catch (error) {
       if (error.fields) setErrors(error.fields);
-      setFormError(error.message || 'The project could not be published.');
+      setFormError(error.message || (isEdit ? 'The project could not be updated.' : 'The project could not be published.'));
     } finally {
       setBusy(false);
     }
@@ -187,11 +205,11 @@ function ProjectFormModal({ open, onClose, onAdd }) {
   const previewOk = isValidImageUrl(form.image);
 
   return (
-    <Modal open={open} onClose={onClose} labelledBy="add-project-title" size="max-w-3xl">
+    <Modal open={open} onClose={onClose} labelledBy={isEdit ? 'edit-project-title' : 'add-project-title'} size="max-w-3xl">
       <div className="p-6 pt-8 sm:p-9 sm:pr-16">
         <p className="eyebrow text-clay">Portfolio manager</p>
-        <h2 id="add-project-title" className="mt-3 font-display text-[38px] font-semibold leading-none tracking-[-0.025em] text-ink sm:text-[44px]">
-          Add a project to your <span className="font-light italic text-clay">portfolio.</span>
+        <h2 id={isEdit ? 'edit-project-title' : 'add-project-title'} className="mt-3 font-display text-[38px] font-semibold leading-none tracking-[-0.025em] text-ink sm:text-[44px]">
+          {isEdit ? 'Edit this project in your ' : 'Add a project to your '}<span className="font-light italic text-clay">portfolio.</span>
         </h2>
         <p className="mt-3 max-w-2xl font-sans text-[13px] leading-relaxed text-ink-muted">
           Published projects appear on your public profile immediately. Write the case file the way you would want
@@ -356,6 +374,12 @@ function ProjectFormModal({ open, onClose, onAdd }) {
             ) : (
               <p className="field-hint">Only secure https:// image addresses are accepted. Unsplash links work well.</p>
             )}
+            <ImageUploadField
+              value={form.image}
+              onChange={(value) => update('image', value)}
+              label="Upload a cover image"
+              hint="The file is stored in the media bucket and the returned secure URL is used here."
+            />
             {previewOk && (
               <div className="mt-3 h-36 w-full max-w-sm overflow-hidden border border-line bg-stone-200">
                 <SmartImage src={form.image} alt="Cover preview" className="h-full w-full object-cover" />
@@ -865,6 +889,12 @@ function ProfileForm({ profile, onSave }) {
             <p className="field-hint">
               This image leads your directory card and public profile. Only https:// URLs are accepted.
             </p>
+            <ImageUploadField
+              value={form.coverImage}
+              onChange={(value) => update('coverImage', value)}
+              label="Upload a cover image"
+              hint="The file is stored in the media bucket and the returned secure URL is used here."
+            />
 
             <div className="mt-6 border-t border-line pt-5">
               {error && (
@@ -908,16 +938,20 @@ export default function DesignerDashboard() {
     updateInquiryStatus,
     updateDesignerProfile,
     addProject,
+    updateProject,
     deleteProject,
+    updateConsultationStatus,
+    markInquiryRead,
     notify,
   } = useApp();
-  const { inquiries: allInquiries, projects: allProjects, reviews: allReviews } = db;
+  const { inquiries: allInquiries, projects: allProjects, reviews: allReviews, consultations: allConsultations } = db;
   const [searchParams, setSearchParams] = useSearchParams();
   const [tab, setTab] = useState('inquiries');
   const [statusFilter, setStatusFilter] = useState('All');
   const [closeTarget, setCloseTarget] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [addOpen, setAddOpen] = useState(false);
+  const [editTarget, setEditTarget] = useState(null);
 
   const profile = designerProfile;
   const profileId = profile?.id;
@@ -942,6 +976,14 @@ export default function DesignerDashboard() {
     [allInquiries, profileId],
   );
 
+  const myConsultations = useMemo(
+    () =>
+      allConsultations
+        .filter((consultation) => consultation.designerId === profileId)
+        .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()),
+    [allConsultations, profileId],
+  );
+
   const rating = useMemo(() => getRatingSummary(allReviews, profileId), [allReviews, profileId]);
 
   const counts = useMemo(() => {
@@ -961,6 +1003,10 @@ export default function DesignerDashboard() {
   const requestedExists = requestedId && myInquiries.some((inquiry) => inquiry.id === requestedId);
   const activeId = requestedExists ? requestedId : myInquiries[0]?.id || null;
   const activeInquiry = myInquiries.find((inquiry) => inquiry.id === activeId) || null;
+
+  useEffect(() => {
+    if (activeInquiry) void markInquiryRead(activeInquiry.id);
+  }, [activeInquiry?.id, markInquiryRead]);
 
   useEffect(() => {
     if (requestedId) setTab('inquiries');
@@ -1029,6 +1075,12 @@ export default function DesignerDashboard() {
   async function handleAddProject(payload) {
     await addProject(profile.id, payload);
     notify(`"${payload.title}" is now published on your portfolio.`);
+  }
+
+  async function handleEditProject(projectId, payload) {
+    if (!projectId) return;
+    await updateProject(projectId, payload);
+    notify(`"${payload.title}" has been updated on your portfolio.`);
   }
 
   async function handleConfirmDelete() {
@@ -1603,6 +1655,14 @@ export default function DesignerDashboard() {
                                   </Link>
                                   <button
                                     type="button"
+                                    onClick={() => setEditTarget(project)}
+                                    className="inline-flex items-center gap-1.5 border border-line px-3 py-2 font-sans text-[9.5px] font-semibold uppercase tracking-editorial text-ink transition-colors hover:border-ink hover:bg-ink hover:text-stone-50"
+                                  >
+                                    <PencilLine size={12} strokeWidth={1.6} aria-hidden="true" />
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
                                     onClick={() => setDeleteTarget(project)}
                                     className="inline-flex items-center gap-1.5 border border-line px-3 py-2 font-sans text-[9.5px] font-semibold uppercase tracking-editorial text-ink-muted transition-colors hover:border-clay hover:bg-clay-wash hover:text-clay-deep"
                                   >
@@ -1615,6 +1675,67 @@ export default function DesignerDashboard() {
                           </motion.article>
                         );
                       })}
+                    </div>
+                  )}
+                </motion.div>
+              )}
+
+              {tab === 'visits' && (
+                <motion.div
+                  key="visits"
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  transition={{ duration: 0.4, ease: EASE_EDITORIAL }}
+                >
+                  <div className="border border-line bg-stone-50 p-5 sm:p-7">
+                    <p className="eyebrow text-clay">Site visits</p>
+                    <h2 className="mt-2.5 font-display text-[34px] font-semibold leading-[1.05] tracking-[-0.02em] text-ink">
+                      Client visit requests
+                    </h2>
+                    <p className="mt-3 max-w-2xl font-sans text-[13px] leading-relaxed text-ink-muted">
+                      Confirm a scheduled visit, complete it, or decline a request that no longer fits the practice.
+                    </p>
+                  </div>
+                  {myConsultations.length === 0 ? (
+                    <div className="mt-6 border border-dashed border-stone-300 px-5 py-8 text-center">
+                      <p className="font-display text-[24px] leading-tight text-ink">No site visit requests yet.</p>
+                    </div>
+                  ) : (
+                    <div className="mt-6 space-y-3">
+                      {myConsultations.map((consultation) => (
+                        <article key={consultation.id} className="border border-line bg-stone-50 p-5">
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                              <p className="font-sans text-[10px] font-semibold uppercase tracking-editorial text-ink-muted">
+                                {consultation.clientName} · {consultation.preferredDate}
+                              </p>
+                              <h3 className="mt-1 font-display text-[24px] font-semibold leading-tight text-ink">{consultation.preferredSlot}</h3>
+                              <p className="mt-1 font-sans text-[11px] text-ink-muted">{consultation.mode}</p>
+                            </div>
+                            <span className={`badge ${consultation.status === 'Confirmed' || consultation.status === 'Completed' ? 'border-[#C9D5CC] bg-[#E9EFEA] text-forest' : consultation.status === 'Requested' ? 'border-[#E4D2BF] bg-[#F6EDE3] text-[#8A4B12]' : 'border-line bg-stone text-ink-muted'}`}>
+                              {consultation.status}
+                            </span>
+                          </div>
+                          {consultation.notes && <p className="mt-3 font-sans text-[12.5px] leading-relaxed text-ink-muted">{consultation.notes}</p>}
+                          {(consultation.status === 'Requested' || consultation.status === 'Confirmed') && (
+                            <div className="mt-4 flex flex-wrap gap-2">
+                              {consultation.status === 'Requested' && (
+                                <>
+                                  <button type="button" onClick={() => updateConsultationStatus(consultation.id, 'Confirmed')} className="border border-forest/30 bg-[#E9EFEA] px-3 py-2 font-sans text-[9px] font-semibold uppercase tracking-editorial text-forest">Confirm</button>
+                                  <button type="button" onClick={() => updateConsultationStatus(consultation.id, 'Declined')} className="border border-line px-3 py-2 font-sans text-[9px] font-semibold uppercase tracking-editorial text-ink-muted">Decline</button>
+                                </>
+                              )}
+                              {consultation.status === 'Confirmed' && (
+                                <>
+                                  <button type="button" onClick={() => updateConsultationStatus(consultation.id, 'Completed')} className="border border-forest/30 bg-[#E9EFEA] px-3 py-2 font-sans text-[9px] font-semibold uppercase tracking-editorial text-forest">Complete</button>
+                                  <button type="button" onClick={() => updateConsultationStatus(consultation.id, 'Cancelled')} className="border border-line px-3 py-2 font-sans text-[9px] font-semibold uppercase tracking-editorial text-ink-muted">Cancel</button>
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </article>
+                      ))}
                     </div>
                   )}
                 </motion.div>
@@ -1635,7 +1756,8 @@ export default function DesignerDashboard() {
         </div>
       </section>
 
-      <ProjectFormModal open={addOpen} onClose={() => setAddOpen(false)} onAdd={handleAddProject} />
+      <ProjectFormModal open={addOpen} onClose={() => setAddOpen(false)} onSubmit={handleAddProject} />
+      <ProjectFormModal open={Boolean(editTarget)} onClose={() => setEditTarget(null)} onSubmit={handleEditProject} initialProject={editTarget} />
 
       <ConfirmDialog
         open={Boolean(closeTarget)}

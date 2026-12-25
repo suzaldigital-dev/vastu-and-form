@@ -5,6 +5,7 @@ import { ArrowUpRight, Search, SearchX, SlidersHorizontal, X } from 'lucide-reac
 import DesignerCard from '../components/DesignerCard';
 import EmptyState from '../components/EmptyState';
 import Reveal from '../components/Reveal';
+import { usePageMeta } from '../lib/usePageMeta';
 import { useApp } from '../context/AppContext';
 import {
   BUDGET_FILTERS,
@@ -31,6 +32,10 @@ function pickOption(value, options, fallback) {
 }
 
 export default function Directory() {
+  usePageMeta(
+    'The Directory — Vastu & Form',
+    'Browse curated architecture and interior design studios across India by city, style, budget and experience.',
+  );
   const { db } = useApp();
   const { designers, reviews } = db;
   const [searchParams, setSearchParams] = useSearchParams();
@@ -74,7 +79,7 @@ export default function Directory() {
     const budget = BUDGET_FILTERS.find((item) => item.id === budgetId) || BUDGET_FILTERS[0];
     const experience = EXPERIENCE_FILTERS.find((item) => item.id === experienceId) || EXPERIENCE_FILTERS[0];
 
-    const list = designers.filter((designer) => {
+    const list = designers.filter((designer) => designer.listed !== false).filter((designer) => {
       if (needle) {
         const haystack = [
           designer.name,

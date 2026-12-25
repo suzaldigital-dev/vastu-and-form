@@ -21,6 +21,7 @@ import {
   Send,
   ShieldCheck,
   Users,
+  CalendarClock,
 } from 'lucide-react';
 import SmartImage from '../components/SmartImage';
 import Modal from '../components/Modal';
@@ -30,7 +31,8 @@ import DesignerCard from '../components/DesignerCard';
 import Reveal from '../components/Reveal';
 import EmptyState from '../components/EmptyState';
 import { useApp } from '../context/AppContext';
-import { EASE_EDITORIAL } from '../lib/constants';
+import { EASE_EDITORIAL, CONSULTATION_MODES, CONSULTATION_SLOTS } from '../lib/constants';
+import { usePageMeta } from '../lib/usePageMeta';
 import {
   formatArea,
   formatBudgetRange,
@@ -413,6 +415,7 @@ export default function DesignerProfile() {
     user,
     toggleSaved,
     submitReview,
+    addConsultation,
     notify,
   } = useApp();
   const { designers, projects, reviews: allReviews } = db;
@@ -420,8 +423,20 @@ export default function DesignerProfile() {
   const [activeProjectId, setActiveProjectId] = useState(null);
   const [reportTarget, setReportTarget] = useState(null);
   const [reportOpen, setReportOpen] = useState(false);
+  const [bookingOpen, setBookingOpen] = useState(false);
+  const [bookingDate, setBookingDate] = useState(new Date().toISOString().slice(0, 10));
+  const [bookingSlot, setBookingSlot] = useState(CONSULTATION_SLOTS[0]);
+  const [bookingMode, setBookingMode] = useState(CONSULTATION_MODES[0]);
+  const [bookingNotes, setBookingNotes] = useState('');
 
   const designer = designers.find((item) => item.id === designerId);
+
+  usePageMeta(
+    designer ? `${designer.studio} — Vastu & Form` : 'Studio — Vastu & Form',
+    designer
+      ? `${designer.studio} in ${designer.city}: ${designer.tagline || String(designer.bio || '').slice(0, 150)}`
+      : 'Studio profile on Vastu & Form.',
+  );
 
   const designerProjects = useMemo(() => {
     if (!designer) return [];
@@ -451,6 +466,20 @@ export default function DesignerProfile() {
       .slice(0, 3)
       .map((item) => item.designer);
   }, [designers, designer]);
+
+  const profileCompleteness = useMemo(() => {
+    if (!designer) return 0;
+    const checks = [
+      Boolean(designer.name),
+      Boolean(designer.tagline),
+      Boolean(designer.bio),
+      Boolean(designer.city),
+      designer.styles.length > 0,
+      Boolean(designer.coverImage),
+      designer.specializations.length > 0,
+    ];
+    return Math.round((checks.filter(Boolean).length / checks.length) * 100);
+  }, [designer]);
 
   if (!designer) {
     return (
@@ -504,6 +533,37 @@ export default function DesignerProfile() {
     const result = await submitReview(payload);
     notify(result.updated ? 'Your review has been updated.' : 'Your review is now live in the guest book.');
     return result;
+  }
+
+  async function handleShareProfile() {
+    const url = `${window.location.origin}/designers/${designer.id}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: designer.studio, text: `Visit ${designer.studio} on Vastu & Form.`, url });
+      } else {
+        await navigator.clipboard.writeText(url);
+        notify('Profile link copied to clipboard.');
+      }
+    } catch (shareError) {
+      if (shareError && shareError.name !== 'AbortError') notify('The profile could not be shared.');
+    }
+  }
+
+  async function handleBookingSubmit(event) {
+    event.preventDefault();
+    try {
+      await addConsultation({
+        designerId: designer.id,
+        preferredDate: bookingDate,
+        preferredSlot: bookingSlot,
+        mode: bookingMode,
+        notes: bookingNotes,
+      });
+      notify(`Your site visit request for ${designer.studio} has been sent.`);
+      setBookingOpen(false);
+    } catch (error) {
+      notify(error.message || 'The visit request could not be sent.', 'error');
+    }
   }
 
   function openReport(target) {
@@ -622,6 +682,16 @@ export default function DesignerProfile() {
                 {(!user || user.role === 'client') && (
                   <button
                     type="button"
+                    onClick={() => setBookingOpen(true)}
+                    className="btn btn-outline"
+                  >
+                    <span className="relative z-10">Book a site visit</span>
+                    <CalendarClock size={15} className="relative z-10" aria-hidden="true" />
+                  </button>
+                )}
+                {(!user || user.role === 'client') && (
+                  <button
+                    type="button"
                     onClick={handleSave}
                     aria-pressed={saved}
                     className={`btn ${saved ? 'btn-outline border-clay text-clay-deep' : 'btn-outline'}`}
@@ -634,6 +704,21 @@ export default function DesignerProfile() {
                     <span className="relative z-10">{saved ? 'Saved to your list' : 'Save studio'}</span>
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={handleShareProfile}
+                  className="btn btn-outline"
+                >
+                  <span className="relative z-10">Share profile</span>
+                </button>
+              </div>
+              <div className="mt-5 flex max-w-xs items-center gap-3" aria-label={`Profile ${profileCompleteness}% complete`}>
+                <div className="h-1 flex-1 bg-line">
+                  <div className="h-full bg-clay" style={{ width: `${profileCompleteness}%` }} />
+                </div>
+                <span className="font-sans text-[9px] font-semibold uppercase tracking-editorial text-ink-muted">
+                  Profile {profileCompleteness}% complete
+                </span>
               </div>
             </div>
 
@@ -1113,6 +1198,63 @@ export default function DesignerProfile() {
         onClose={() => setReportOpen(false)}
         target={reportTarget}
       />
+      <Modal open={bookingOpen} onClose={() => setBookingOpen(false)} labelledBy="booking-date" size="max-w-lg">
+        <div className="p-6 pt-8 sm:p-8">
+          <p className="eyebrow text-clay">Site visit request</p>
+          <h2 id="booking-date" className="mt-3 font-display text-[34px] font-semibold leading-[1.05] tracking-[-0.02em] text-ink">
+            Visit <span className="font-light italic text-clay">{designer.studio}</span>
+          </h2>
+          <p className="mt-3 max-w-md font-sans text-[13px] leading-relaxed text-ink-muted">
+            Clients can request a personal visit or video call with the practice. The mediator can confirm or decline from the desk.
+          </p>
+          <form onSubmit={handleBookingSubmit} noValidate className="mt-6 space-y-5">
+            <div>
+              <label htmlFor="booking-date" className="field-label">Preferred date</label>
+              <input
+                id="booking-date"
+                type="date"
+                className="field"
+                min={new Date().toISOString().slice(0, 10)}
+                value={bookingDate}
+                onChange={(event) => setBookingDate(event.target.value)}
+              />
+            </div>
+            <div>
+              <label htmlFor="booking-slot" className="field-label">Preferred slot</label>
+              <select id="booking-slot" className="field" value={bookingSlot} onChange={(event) => setBookingSlot(event.target.value)}>
+                {CONSULTATION_SLOTS.map((slot) => (
+                  <option key={slot} value={slot}>{slot}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="booking-mode" className="field-label">Mode</label>
+              <select id="booking-mode" className="field" value={bookingMode} onChange={(event) => setBookingMode(event.target.value)}>
+                {CONSULTATION_MODES.map((mode) => (
+                  <option key={mode} value={mode}>{mode}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="booking-notes" className="field-label">Notes</label>
+              <textarea
+                id="booking-notes"
+                rows={4}
+                className="field"
+                maxLength={600}
+                placeholder="Which part of the practice interests you? How many people will attend?"
+                value={bookingNotes}
+                onChange={(event) => setBookingNotes(event.target.value)}
+              />
+              <p className="mt-2 font-sans text-[10.5px] text-ink-muted">5–600 characters.</p>
+            </div>
+            <div className="flex justify-end gap-3">
+              <button type="button" onClick={() => setBookingOpen(false)} className="btn btn-outline btn-sm">Cancel</button>
+              <button type="submit" className="btn btn-primary btn-sm">Send request</button>
+            </div>
+          </form>
+        </div>
+      </Modal>
     </>
   );
 }

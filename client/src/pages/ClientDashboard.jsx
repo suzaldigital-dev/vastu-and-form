@@ -24,6 +24,7 @@ import EmptyState from '../components/EmptyState';
 import StatusTimeline from '../components/StatusTimeline';
 import InquiryConversation from '../components/InquiryConversation';
 import ConfirmDialog from '../components/ConfirmDialog';
+import Modal from '../components/Modal';
 import RatingStars from '../components/RatingStars';
 import { useApp } from '../context/AppContext';
 import { EASE_EDITORIAL, INQUIRY_STATUSES, STATUS_META } from '../lib/constants';
@@ -32,6 +33,7 @@ import {
   formatDate,
   formatDateTime,
   formatLakhs,
+  formatBudgetRange,
   timeAgo,
 } from '../lib/format';
 
@@ -72,6 +74,7 @@ export default function ClientDashboard() {
     user,
     sendInquiryMessage,
     updateInquiryStatus,
+    markInquiryRead,
     notify,
   } = useApp();
   const { designers, inquiries: allInquiries, reviews: allReviews } = db;
@@ -79,6 +82,8 @@ export default function ClientDashboard() {
   const [tab, setTab] = useState('inquiries');
   const [statusFilter, setStatusFilter] = useState('All');
   const [closeTarget, setCloseTarget] = useState(null);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [compareIds, setCompareIds] = useState([]);
   const detailRef = useRef(null);
 
   const designerById = useMemo(() => new Map(designers.map((designer) => [designer.id, designer])), [designers]);
@@ -103,12 +108,17 @@ export default function ClientDashboard() {
     () => (user.savedDesigners || []).map((id) => designerById.get(id)).filter(Boolean),
     [user.savedDesigners, designerById],
   );
+  const compareDesigners = compareIds.map((id) => savedDesigners.find((designer) => designer.id === id)).filter(Boolean);
 
   const requestedId = searchParams.get('inquiry');
   const requestedExists = requestedId && myInquiries.some((inquiry) => inquiry.id === requestedId);
   const activeId = requestedExists ? requestedId : myInquiries[0]?.id || null;
   const activeInquiry = myInquiries.find((inquiry) => inquiry.id === activeId) || null;
   const activeDesigner = activeInquiry ? designerById.get(activeInquiry.designerId) : null;
+
+  useEffect(() => {
+    if (activeInquiry) void markInquiryRead(activeInquiry.id);
+  }, [activeInquiry?.id, markInquiryRead]);
 
   // A deep link with ?inquiry=… always opens the briefs tab.
   useEffect(() => {
@@ -648,6 +658,18 @@ export default function ClientDashboard() {
                           list.
                         </p>
                       </div>
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCompareIds(savedDesigners.slice(0, 3).map((designer) => designer.id));
+                            setCompareOpen(true);
+                          }}
+                          className="btn btn-outline btn-sm"
+                        >
+                          Compare saved
+                        </button>
+                      </div>
                       <div className="mt-9 grid gap-x-7 gap-y-12 md:grid-cols-2 xl:grid-cols-3">
                         {savedDesigners.map((designer, index) => (
                           <DesignerCard
@@ -746,6 +768,45 @@ export default function ClientDashboard() {
         </div>
       </section>
 
+      <Modal open={compareOpen} onClose={() => setCompareOpen(false)} labelledBy="compare-saved">
+        <div className="p-6 pt-8 sm:p-8">
+          <p className="eyebrow text-clay">Saved studios</p>
+          <h2 id="compare-saved" className="mt-3 font-display text-[34px] font-semibold leading-[1.05] tracking-[-0.02em] text-ink">
+            Compare your <span className="font-light italic text-clay">shortlist.</span>
+          </h2>
+          {compareDesigners.length === 0 ? (
+            <p className="mt-4 font-sans text-[13px] text-ink-muted">Select studios from the list to compare.</p>
+          ) : (
+            <div className="mt-6 overflow-x-auto border border-line bg-stone-50">
+              <table className="w-full min-w-[560px] text-left">
+                <thead>
+                  <tr>
+                    <th scope="col">Studio</th>
+                    <th scope="col">City</th>
+                    <th scope="col">Budget</th>
+                    <th scope="col">Experience</th>
+                    <th scope="col">Styles</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {compareDesigners.map((designer) => (
+                    <tr key={designer.id}>
+                      <td className="border-t border-line px-4 py-3 font-sans text-[12px] font-semibold text-ink">{designer.studio}</td>
+                      <td className="border-t border-line px-4 py-3 font-sans text-[12px] text-ink-muted">{designer.city || '—'}</td>
+                      <td className="border-t border-line px-4 py-3 font-sans text-[12px] text-ink-muted">{formatBudgetRange(designer.budgetMin, designer.budgetMax)}</td>
+                      <td className="border-t border-line px-4 py-3 font-sans text-[12px] text-ink-muted">{designer.experience} yrs</td>
+                      <td className="border-t border-line px-4 py-3 font-sans text-[12px] text-ink-muted">{designer.styles.join(', ') || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <div className="mt-6 flex justify-end">
+            <button type="button" onClick={() => setCompareOpen(false)} className="btn btn-outline btn-sm">Close</button>
+          </div>
+        </div>
+      </Modal>
       <ConfirmDialog
         open={Boolean(closeTarget)}
         title="Close this inquiry?"

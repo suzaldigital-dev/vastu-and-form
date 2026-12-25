@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowUpRight, LogOut, Menu, X } from 'lucide-react';
+import { ArrowUpRight, LogOut, Menu, Search, X } from 'lucide-react';
 import Logo from './Logo';
 import { useApp } from '../context/AppContext';
 import { ROLE_HOME, ROLE_LABELS } from '../lib/constants';
@@ -21,9 +21,10 @@ function dashboardLabel(role) {
 }
 
 export default function Navbar() {
-  const { user, logout } = useApp();
+  const { user, logout, unreadInquiryIds } = useApp();
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
   const location = useLocation();
   const navigate = useNavigate();
   const isHome = location.pathname === '/';
@@ -55,6 +56,13 @@ export default function Navbar() {
       document.removeEventListener('keydown', onKey);
     };
   }, [menuOpen]);
+
+  function handleSearchSubmit(event) {
+    event.preventDefault();
+    const query = searchQuery.trim();
+    setMenuOpen(false);
+    navigate(query ? `/designers?q=${encodeURIComponent(query)}` : '/designers');
+  }
 
   function handleLogout() {
     setMenuOpen(false);
@@ -108,6 +116,21 @@ export default function Navbar() {
             </nav>
 
             <div className="flex items-center gap-2 sm:gap-3">
+              <form
+                onSubmit={handleSearchSubmit}
+                className="hidden h-9 w-40 items-center gap-2 border border-line bg-stone px-3 md:flex"
+                role="search"
+              >
+                <Search size={13} strokeWidth={1.6} className="shrink-0 text-ink-muted" aria-hidden="true" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  placeholder="Search studios"
+                  aria-label="Search studios"
+                  className="w-full bg-transparent text-[11px] text-ink outline-none placeholder:text-ink-muted"
+                />
+              </form>
               {user ? (
                 <div className="hidden items-center gap-3 lg:flex">
                   <div className="flex items-center gap-3">
@@ -127,6 +150,15 @@ export default function Navbar() {
                     <span className="relative z-10">{dashboardLabel(user.role)}</span>
                     <ArrowUpRight size={14} className="relative z-10" aria-hidden="true" />
                   </Link>
+                  {unreadInquiryIds.size > 0 && (
+                    <span
+                      className="hidden h-[38px] min-w-[38px] items-center justify-center border border-line bg-stone px-1 font-sans text-[10px] font-semibold text-clay"
+                      title={`${unreadInquiryIds.size} unread ${unreadInquiryIds.size === 1 ? 'inquiry' : 'inquiries'}`}
+                      aria-label={`${unreadInquiryIds.size} unread inquiries`}
+                    >
+                      {unreadInquiryIds.size}
+                    </span>
+                  )}
                   <button
                     type="button"
                     onClick={handleLogout}

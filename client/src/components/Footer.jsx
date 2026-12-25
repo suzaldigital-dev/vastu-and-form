@@ -21,16 +21,21 @@ const deskLinks = [
 ];
 
 export default function Footer() {
-  const { user, notify } = useApp();
+  const { user, notify, subscribeNewsletter } = useApp();
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
   const [subscribed, setSubscribed] = useState(false);
 
-  function handleSubscribe(event) {
+  async function handleSubscribe(event) {
     event.preventDefault();
     setError('');
     if (!isValidEmail(email)) {
       setError('Enter a valid email address.');
+      return;
+    }
+    const result = await subscribeNewsletter(email);
+    if (!result.ok) {
+      setError(result.error || 'The subscription could not be saved.');
       return;
     }
     setSubscribed(true);

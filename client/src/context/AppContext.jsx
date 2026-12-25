@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
+  CONSULTATION_MODES,
+  CONSULTATION_SLOTS,
   INQUIRY_STATUSES,
   REPORT_REASONS,
   ROLE_HOME,
@@ -54,12 +56,39 @@ const REALTIME_TABLES = [
   'reports',
   'activity_logs',
   'site_visits',
+  'inquiry_reads',
+  'consultation_requests',
+  'newsletter_subscribers',
 ];
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function isUuid(value) {
   return typeof value === 'string' && UUID_PATTERN.test(value);
+}
+
+function inquiryVisibleTo(account, inquiry, designers) {
+  if (!account) return false;
+  if (account.role === 'admin') return true;
+  if (account.role === 'client') return inquiry.clientId === account.id;
+  if (account.role === 'mediator') {
+    return designers.some((designer) => designer.id === inquiry.designerId && designer.userId === account.id);
+  }
+  return false;
+}
+
+function isUnreadInquiry(account, inquiry, read) {
+  if (!account || account.role === 'admin') return false;
+  const messages = inquiry.messages || [];
+  const last = messages[messages.length - 1];
+  if (!last || !last.at) return false;
+  if (account.role === 'client') {
+    if (last.senderRole !== 'designer') return false;
+  } else if (account.role === 'mediator') {
+    if (last.senderRole !== 'client') return false;
+  }
+  if (!read || !read.lastReadAt) return true;
+  return new Date(last.at).getTime() > new Date(read.lastReadAt).getTime();
 }
 
 /**
@@ -142,12 +171,14 @@ async function fetchSnapshot() {
     supabase.from('reports').select('*').order('created_at', { ascending: false }),
     supabase.from('activity_logs').select('*').order('created_at', { ascending: false }).limit(500),
     supabase.from('site_visits').select('*').order('created_at', { ascending: false }).limit(2000),
+    supabase.from('inquiry_reads').select('*'),
+    supabase.from('consultation_requests').select('*').order('created_at', { ascending: false }),
   ]);
 
   const failed = results.find((result) => result.error);
   if (failed) throw failed.error;
 
-  const [users, listings, projects, reviews, inquiries, reports, activityLogs, siteVisits] = results.map(
+  const [users, listings, projects, reviews, inquiries, reports, activityLogs, siteVisits, inquiryReads, consultations] = results.map(
     (result) => result.data || [],
   );
 
@@ -160,12 +191,15 @@ async function fetchSnapshot() {
     reports,
     activityLogs,
     siteVisits,
+    inquiryReads,
+    consultations,
   });
 }
 
 export function AppProvider({ children }) {
   const location = useLocation();
   const [db, setDb] = useState(null);
+  const [syncError, setSyncError] = useState(false);
   const [authUserId, setAuthUserId] = useState(null);
   const [ready, setReady] = useState(false);
   const [toast, setToast] = useState(null);
@@ -198,11 +232,13 @@ export function AppProvider({ children }) {
     if (!supabase) return;
     const seq = refreshSeq.current + 1;
     refreshSeq.current = seq;
+    setSyncError(false);
     try {
       const snapshot = await fetchSnapshot();
       if (seq === refreshSeq.current) setDb(snapshot);
     } catch (error) {
       console.error('Vastu & Form: could not sync portal data.', error?.message || error);
+      setSyncError(true);
     }
   }, []);
 
@@ -244,6 +280,36 @@ export function AppProvider({ children }) {
     }
   }, []);
 
+  const markInquiryRead = useCallback(
+    async (inquiryId) => {
+      if (!supabase || !account || !isUuid(account.id)) return { ok: true };
+      const { error } = await supabase
+        .from('inquiry_reads')
+        .upsert(
+          { inquiry_id: inquiryId, user_id: account.id, last_read_at: new Date().toISOString() },
+          { onConflict: 'inquiry_id,user_id' },
+        );
+      if (error) throw new Error(error.message || 'The read receipt could not be saved.');
+      return { ok: true };
+    },
+    [account],
+  );
+
+  const subscribeNewsletter = useCallback(
+    async (email) => {
+      if (!supabase) return { ok: false, error: 'The portal backend is not configured.' };
+      const cleanEmail = sanitizeEmail(email);
+      if (!isValidEmail(cleanEmail)) return { ok: false, error: 'Enter a valid email address.' };
+      const { data, error } = await supabase.from('newsletter_subscribers').insert({ email: cleanEmail });
+      if (error) {
+        if (String(error.message || '').includes('duplicate')) return { ok: true, already: true };
+        return { ok: false, error: error.message || 'The subscription could not be saved.' };
+      }
+      return { ok: true, subscribed: true };
+    },
+    [],
+  );
+
   // Boot: connect to Supabase, restore the auth session, hydrate and subscribe.
   useEffect(() => {
     let cancelled = false;
@@ -283,6 +349,7 @@ export function AppProvider({ children }) {
 
       const snapshot = await fetchSnapshot().catch((error) => {
         console.error('Vastu & Form: initial sync failed.', error?.message || error);
+        setSyncError(true);
         return EMPTY_DATABASE;
       });
 
@@ -347,6 +414,58 @@ export function AppProvider({ children }) {
     if (!db || !account || account.role !== 'mediator') return null;
     return db.designers.find((item) => item.id === account.designerId) || null;
   }, [db, account]);
+
+  const readByUserId = useMemo(() => {
+    const map = new Map();
+    (db?.inquiryReads || []).forEach((read) => {
+      if (read.userId === authUserId) map.set(read.inquiryId, read);
+    });
+    return map;
+  }, [db, authUserId]);
+
+  const unreadInquiryIds = useMemo(() => {
+    const ids = new Set();
+    (db?.inquiries || []).forEach((inquiry) => {
+      if (inquiryVisibleTo(account, inquiry, db.designers || [])) {
+        const read = readByUserId.get(inquiry.id);
+        if (isUnreadInquiry(account, inquiry, read)) ids.add(inquiry.id);
+      }
+    });
+    return ids;
+  }, [db, account, readByUserId]);
+
+  const seenActivityRef = useRef(null);
+  useEffect(() => {
+    if (!account || !db) return;
+    if (!seenActivityRef.current || seenActivityRef.current.userId !== account.id) {
+      seenActivityRef.current = { userId: account.id, inquiries: new Set(), messages: new Set() };
+      return;
+    }
+    const seen = seenActivityRef.current;
+    (db.inquiries || [])
+      .filter((inquiry) => inquiryVisibleTo(account, inquiry, db.designers || []))
+      .forEach((inquiry) => {
+        if (!seen.inquiries.has(inquiry.id)) {
+          seen.inquiries.add(inquiry.id);
+          if (account.role === 'mediator') {
+            const designer = (db.designers || []).find((item) => item.id === inquiry.designerId);
+            notify(`New project brief for ${designer?.studio || 'a studio'}.`, 'info');
+          }
+        }
+        (inquiry.messages || []).forEach((message) => {
+          if (seen.messages.has(message.id)) return;
+          seen.messages.add(message.id);
+          if (account.role === 'client' && message.senderRole === 'designer') {
+            const designer = (db.designers || []).find((item) => item.id === inquiry.designerId);
+            notify(`New reply from ${designer?.studio || 'the studio'}.`, 'info');
+          }
+          if (account.role === 'mediator' && message.senderRole === 'client') {
+            const designer = (db.designers || []).find((item) => item.id === inquiry.designerId);
+            notify(`New message from ${message.senderName || 'a client'}.`, 'info');
+          }
+        });
+      });
+  }, [db, account, notify]);
 
   const endSession = useCallback(
     async (message, tone = 'info') => {
@@ -824,7 +943,7 @@ export function AppProvider({ children }) {
           title: cleanTitle,
           body: cleanBody,
           projectTitle: cleanProjectTitle,
-          status: 'published',
+          status: 'pending',
           updatedAt: now,
         };
         const { error } = await supabase
@@ -834,7 +953,7 @@ export function AppProvider({ children }) {
             title: cleanTitle,
             body: cleanBody,
             project_title: cleanProjectTitle,
-            status: 'published',
+            status: 'pending',
             updated_at: now,
           })
           .eq('id', existing.id);
@@ -849,7 +968,7 @@ export function AppProvider({ children }) {
           title: cleanTitle,
           body: cleanBody,
           projectTitle: cleanProjectTitle,
-          status: 'published',
+          status: 'pending',
           createdAt: now,
           updatedAt: now,
         };
@@ -860,8 +979,8 @@ export function AppProvider({ children }) {
       await logActivity(
         account,
         existing
-          ? `Updated a review for ${designer.studio}.`
-          : `Published a new review for ${designer.studio}.`,
+          ? `Updated a review for ${designer.studio} and submitted it for moderation.`
+          : `Submitted a new review for ${designer.studio} for moderation.`,
         'review',
         cleanTitle,
       );
@@ -1059,6 +1178,138 @@ export function AppProvider({ children }) {
     [account, db, logActivity, refreshDb],
   );
 
+  const updateProject = useCallback(
+    async (projectId, payload) => {
+      if (!account || account.role !== 'mediator') throw new Error('Only the studio can edit its projects.');
+      const project = db.projects.find((item) => item.id === projectId);
+      if (!project) throw new Error('Project not found.');
+      if (project.designerId !== account.designerId) throw new Error('You can only edit your own projects.');
+
+      const clean = {
+        title: sanitizeText(payload.title, 80),
+        category: sanitizeText(payload.category, 40),
+        style: sanitizeText(payload.style, 40),
+        location: sanitizeText(payload.location, 80),
+        area: toNumber(payload.area),
+        year: toNumber(payload.year),
+        description: sanitizeMultiline(payload.description, 1200),
+        image: String(payload.image ?? '').trim(),
+        materials: Array.isArray(payload.materials)
+          ? payload.materials.map((item) => sanitizeText(item, 40)).filter(Boolean)
+          : [],
+        gallery: Array.isArray(payload.gallery)
+          ? payload.gallery.map((item) => String(item).trim()).filter(isValidImageUrl).slice(0, 4)
+          : [],
+      };
+      const errors = validateProjectPayload(clean);
+      if (Object.keys(errors).length > 0) {
+        const error = new Error('Please correct the highlighted project fields.');
+        error.fields = errors;
+        throw error;
+      }
+
+      const next = {
+        ...project,
+        ...clean,
+        status: project.status === 'published' ? 'published' : project.status,
+        featured: project.featured,
+        updatedAt: new Date().toISOString(),
+      };
+      const row = projectToRow(next);
+      const { error: updateError } = await supabase.from('projects').update(row).eq('id', projectId);
+      if (updateError) throw new Error(updateError.message || 'The project could not be updated.');
+
+      await logActivity(account, `Updated “${next.title}” in the portfolio.`, 'project', next.title);
+      await refreshDb();
+      return next;
+    },
+    [account, db, logActivity, refreshDb],
+  );
+
+  const addConsultation = useCallback(
+    async (payload) => {
+      if (!account || account.role !== 'client' || account.status !== 'active') {
+        throw new Error('Only signed-in clients can request a site visit.');
+      }
+      const designer = db.designers.find((item) => item.id === payload.designerId);
+      if (!designer) throw new Error('The selected studio is no longer available.');
+      if (!designer.listed) throw new Error('This studio is not listed.');
+
+      const date = String(payload.preferredDate || '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Choose a valid date.');
+      if (date < new Date().toISOString().slice(0, 10)) throw new Error('Choose today or a future date.');
+      if (!CONSULTATION_SLOTS.includes(payload.preferredSlot)) throw new Error('Choose a time slot.');
+      if (!CONSULTATION_MODES.includes(payload.mode)) throw new Error('Choose a visit mode.');
+      const cleanNotes = sanitizeMultiline(payload.notes, 600);
+      if (cleanNotes.length < 5 || cleanNotes.length > 600) {
+        throw new Error('The notes must be 5–600 characters.');
+      }
+
+      const consultation = {
+        id: randomId('ctl'),
+        designerId: designer.id,
+        clientId: account.id,
+        clientName: account.name,
+        clientEmail: account.email,
+        clientPhone: account.phone || '',
+        preferredDate: date,
+        preferredSlot: payload.preferredSlot,
+        mode: payload.mode,
+        notes: cleanNotes,
+        status: 'Requested',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+
+      const { error } = await supabase.from('consultation_requests').insert(consultation);
+      if (error) throw new Error(error.message || 'The visit request could not be sent.');
+
+      await logActivity(account, `Requested a site visit with ${designer.studio}.`, 'consultation', `${date} · ${payload.preferredSlot}`);
+      await refreshDb();
+      return consultation;
+    },
+    [account, db, logActivity, refreshDb],
+  );
+
+  const updateConsultationStatus = useCallback(
+    async (consultationId, status) => {
+      if (!account || account.status !== 'active') throw new Error('Your session is no longer active.');
+      const consultation = db.consultations.find((item) => item.id === consultationId);
+      if (!consultation) throw new Error('Visit request not found.');
+
+      let allowed = null;
+      if (account.role === 'admin') {
+        allowed = ['Confirmed', 'Declined', 'Completed', 'Cancelled'];
+      } else if (account.role === 'client') {
+        if (consultation.clientId !== account.id) throw new Error('You can only update your own visit request.');
+        allowed = consultation.status === 'Confirmed' || consultation.status === 'Requested'
+          ? ['Cancelled']
+          : [];
+      } else if (account.role === 'mediator') {
+        if (consultation.designerId !== account.designerId) throw new Error('You can only update visit requests for your studio.');
+        allowed = {
+          Requested: ['Confirmed', 'Declined'],
+          Confirmed: ['Completed', 'Cancelled'],
+        }[consultation.status] || [];
+      }
+      if (!allowed || !allowed.includes(status)) {
+        throw new Error(`A visit request marked ${consultation.status} cannot move to ${status}.`);
+      }
+
+      const now = new Date().toISOString();
+      const { error } = await supabase
+        .from('consultation_requests')
+        .update({ status, updated_at: now })
+        .eq('id', consultationId);
+      if (error) throw new Error(error.message || 'The visit request could not be updated.');
+
+      await logActivity(account, `Set a site visit request to ${status}.`, 'consultation', consultation.id);
+      await refreshDb();
+      return { ok: true };
+    },
+    [account, db, logActivity, refreshDb],
+  );
+
   // ---------- Admin actions ----------
 
   const assertAdmin = useCallback(() => {
@@ -1239,6 +1490,94 @@ export function AppProvider({ children }) {
     [account, db, assertAdmin, logActivity, refreshDb],
   );
 
+  const adminSetListingFeatured = useCallback(
+    async (listingId, featured) => {
+      assertAdmin();
+      if (typeof featured !== 'boolean') throw new Error('Invalid featured value.');
+      const listing = db.designers.find((item) => item.id === listingId);
+      if (!listing) throw new Error('Studio profile not found.');
+      const { error } = await supabase.from('listings').update({ featured, updated_at: new Date().toISOString() }).eq('id', listingId);
+      if (error) throw new Error(error.message || 'The studio feature state could not be updated.');
+      await logActivity(account, `${featured ? 'Featured' : 'Unfeatured'} “${listing.studio}”.`, 'designer', listing.studio);
+      await refreshDb();
+      return { ok: true };
+    },
+    [account, db, assertAdmin, logActivity, refreshDb],
+  );
+
+  const adminSetListingListed = useCallback(
+    async (listingId, listed) => {
+      assertAdmin();
+      if (typeof listed !== 'boolean') throw new Error('Invalid listed value.');
+      const listing = db.designers.find((item) => item.id === listingId);
+      if (!listing) throw new Error('Studio profile not found.');
+      const { error } = await supabase.from('listings').update({ listed, updated_at: new Date().toISOString() }).eq('id', listingId);
+      if (error) throw new Error(error.message || 'The studio visibility could not be updated.');
+      await logActivity(account, `${listed ? 'Listed' : 'Unlisted'} “${listing.studio}” for public viewing.`, 'designer', listing.studio);
+      await refreshDb();
+      return { ok: true };
+    },
+    [account, db, assertAdmin, logActivity, refreshDb],
+  );
+
+  const adminDemoteMediator = useCallback(
+    async (userId) => {
+      assertAdmin();
+      const target = db.users.find((item) => item.id === userId);
+      if (!target) throw new Error('User not found.');
+      if (target.role !== 'mediator') throw new Error('Only mediator accounts can be demoted to client.');
+      if (target.status !== 'active') throw new Error('The account must be active before demotion.');
+      if (target.designerId) {
+        const { error: listingError } = await supabase
+          .from('listings')
+          .update({ listed: false, featured: false, updated_at: new Date().toISOString() })
+          .eq('id', target.designerId);
+        if (listingError) throw new Error(listingError.message || 'The studio profile could not be hidden.');
+      }
+      const { error: userError } = await supabase
+        .from('users')
+        .update({ role: 'client', designer_id: null })
+        .eq('id', userId);
+      if (userError) throw new Error(userError.message || 'The account could not be demoted.');
+      await logActivity(account, `${target.name} was demoted to a client account.`, 'user', target.email);
+      await refreshDb();
+      return { ok: true };
+    },
+    [account, db, assertAdmin, logActivity, refreshDb],
+  );
+
+  const adminSetReviewStatus = useCallback(
+    async (reviewId, status) => {
+      assertAdmin();
+      if (!['pending', 'published', 'hidden'].includes(status)) throw new Error('Invalid review status.');
+      const review = db.reviews.find((item) => item.id === reviewId);
+      if (!review) throw new Error('Review not found.');
+      const { error } = await supabase
+        .from('reviews')
+        .update({ status, updated_at: new Date().toISOString() })
+        .eq('id', reviewId);
+      if (error) throw new Error(error.message || 'The review status could not be updated.');
+      await logActivity(account, `${status === 'published' ? 'Published' : status} the review “${review.title}”.`, 'review', review.title);
+      await refreshDb();
+      return { ok: true };
+    },
+    [account, db, assertAdmin, logActivity, refreshDb],
+  );
+
+  const adminDeleteReview = useCallback(
+    async (reviewId) => {
+      assertAdmin();
+      const review = db.reviews.find((item) => item.id === reviewId);
+      if (!review) throw new Error('Review not found.');
+      const { error } = await supabase.from('reviews').delete().eq('id', reviewId);
+      if (error) throw new Error(error.message || 'The review could not be deleted.');
+      await logActivity(account, `Deleted the review “${review.title}”.`, 'review', review.title);
+      await refreshDb();
+      return { ok: true };
+    },
+    [account, db, assertAdmin, logActivity, refreshDb],
+  );
+
   const adminResolveReport = useCallback(
     async (reportId, resolution, note) => {
       assertAdmin();
@@ -1273,12 +1612,17 @@ export function AppProvider({ children }) {
     [account, db, assertAdmin, logActivity, refreshDb],
   );
 
+  const retrySync = refreshDb;
+
   const value = useMemo(
     () => ({
       ready,
       db,
+      syncError,
+      retrySync,
       user,
       designerProfile,
+      unreadInquiryIds,
       roleHome: user ? ROLE_HOME[user.role] : null,
       toast,
       notify,
@@ -1294,18 +1638,31 @@ export function AppProvider({ children }) {
       submitReport,
       updateDesignerProfile,
       addProject,
+      updateProject,
       deleteProject,
+      addConsultation,
+      updateConsultationStatus,
       adminSetUserStatus,
       adminUpgradeToMediator,
+      adminSetListingFeatured,
+      adminSetListingListed,
+      adminDemoteMediator,
+      adminSetReviewStatus,
+      adminDeleteReview,
       adminDeleteUser,
       adminSetProjectStatus,
       adminResolveReport,
+      markInquiryRead,
+      subscribeNewsletter,
     }),
     [
       ready,
       db,
+      syncError,
+      retrySync,
       user,
       designerProfile,
+      unreadInquiryIds,
       toast,
       notify,
       dismissToast,
@@ -1320,12 +1677,22 @@ export function AppProvider({ children }) {
       submitReport,
       updateDesignerProfile,
       addProject,
+      updateProject,
       deleteProject,
+      addConsultation,
+      updateConsultationStatus,
       adminSetUserStatus,
       adminUpgradeToMediator,
+      adminSetListingFeatured,
+      adminSetListingListed,
+      adminDemoteMediator,
+      adminSetReviewStatus,
+      adminDeleteReview,
       adminDeleteUser,
       adminSetProjectStatus,
       adminResolveReport,
+      markInquiryRead,
+      subscribeNewsletter,
     ],
   );
 

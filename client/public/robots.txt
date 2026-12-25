@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://vastu-and-form.vercel.app/sitemap.xml

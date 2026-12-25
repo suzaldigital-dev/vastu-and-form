@@ -179,6 +179,9 @@ export const REPORT_REASONS = [
   'Other',
 ];
 
+export const CONSULTATION_SLOTS = ['Morning (9 AM – 12 PM)', 'Afternoon (12 PM – 4 PM)', 'Evening (4 PM – 7 PM)'];
+export const CONSULTATION_MODES = ['In-person', 'Video call'];
+
 export const STORAGE_KEYS = {
   db: 'vf_db_v1',
   session: 'vf_session_v1',

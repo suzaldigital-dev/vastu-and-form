@@ -54,6 +54,7 @@ const TABS = [
   { id: 'overview', label: 'Overview' },
   { id: 'users', label: 'Users' },
   { id: 'portfolios', label: 'Portfolios' },
+  { id: 'reviews', label: 'Reviews' },
   { id: 'reports', label: 'Reports' },
   { id: 'activity', label: 'Activity log' },
 ];
@@ -128,6 +129,84 @@ function PanelHeading({ eyebrow, title, description, children }) {
         )}
       </div>
       {children}
+    </div>
+  );
+}
+
+function csvEscape(value) {
+  const text = String(value ?? '');
+  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+function downloadCsv(filename, rows, columns) {
+  const lines = [columns.join(',')];
+  for (const row of rows) {
+    lines.push(columns.map((column) => csvEscape(row[column] ?? '')).join(','));
+  }
+  const blob = new Blob([`${lines.join('\n')}\n`], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+function SiteVisitChart({ visits = [] }) {
+  const days = [];
+  for (let offset = 13; offset >= 0; offset -= 1) {
+    const date = new Date();
+    date.setDate(date.getDate() - offset);
+    const key = date.toISOString().slice(0, 10);
+    days.push({
+      key,
+      label: new Intl.DateTimeFormat('en-IN', { day: '2-digit', month: 'short' }).format(date),
+      count: visits.filter((visit) => (visit.createdAt || '').slice(0, 10) === key).length,
+    });
+  }
+  const max = Math.max(1, ...days.map((day) => day.count));
+  const recent = days.slice(-7);
+  const recentTotal = recent.reduce((sum, day) => sum + day.count, 0);
+  const uniqueVisitors = new Set(
+    visits.map((visit) => visit.visitorId).filter(Boolean),
+  ).size;
+  const pathCounts = new Map();
+  visits.forEach((visit) => {
+    if (!visit.path) return;
+    pathCounts.set(visit.path, (pathCounts.get(visit.path) || 0) + 1);
+  });
+  const topPaths = [...pathCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5);
+  return (
+    <div className="border border-line bg-stone-50 p-5 sm:p-7">
+      <p className="eyebrow text-clay">Analytics</p>
+      <h3 className="mt-2.5 font-display text-[28px] font-semibold leading-[1.05] tracking-[-0.02em] text-ink">
+        Page visits
+      </h3>
+      <p className="mt-2 max-w-md font-sans text-[12px] leading-relaxed text-ink-muted">
+        {visits.length} tracked visits total · {uniqueVisitors} unique visitors · {recentTotal} in the last 7 days.
+      </p>
+      {topPaths.length > 0 && (
+        <p className="mt-2 max-w-md font-sans text-[12px] leading-relaxed text-ink-muted">
+          Top routes: {topPaths.map(([path, count]) => `${path} (${count})`).join(', ')}.
+        </p>
+      )}
+      <div className="mt-6 flex h-40 items-end gap-1">
+        {days.map((day) => (
+          <div key={day.key} className="flex flex-1 flex-col items-center gap-1" title={`${day.label}: ${day.count} visits`}>
+            <div className="flex h-28 w-full items-end">
+              <div
+                className="w-full bg-ink"
+                style={{ height: `${Math.max(2, (day.count / max) * 100)}%` }}
+              />
+            </div>
+            <span className="font-sans text-[8px] text-ink-muted">{day.label}</span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -253,6 +332,11 @@ export default function AdminPanel() {
     adminUpgradeToMediator,
     adminDeleteUser,
     adminSetProjectStatus,
+    adminSetListingFeatured,
+    adminSetListingListed,
+    adminDemoteMediator,
+    adminSetReviewStatus,
+    adminDeleteReview,
     adminResolveReport,
     notify,
   } = useApp();
@@ -273,6 +357,8 @@ export default function AdminPanel() {
   const [projectQuery, setProjectQuery] = useState('');
   const [projectStatus, setProjectStatus] = useState('all');
   const [reportFilter, setReportFilter] = useState('all');
+  const [reviewFilter, setReviewFilter] = useState('all');
+  const [activityQuery, setActivityQuery] = useState('');
   const [userAction, setUserAction] = useState(null);
   const [reportAction, setReportAction] = useState(null);
 
@@ -282,6 +368,14 @@ export default function AdminPanel() {
   const reviewById = useMemo(() => new Map(reviews.map((review) => [review.id, review])), [reviews]);
 
   const openReports = useMemo(() => reports.filter((report) => report.status === 'open'), [reports]);
+
+  const filteredActivityLogs = useMemo(() => {
+    const needle = activityQuery.trim().toLowerCase();
+    if (!needle) return activityLogs;
+    return activityLogs.filter((log) =>
+      [log.action, log.actorName, log.targetType, log.targetLabel].join(' ').toLowerCase().includes(needle),
+    );
+  }, [activityLogs, activityQuery]);
 
   // ---------- KPI calculations (all derived from live state) ----------
   const clientUsers = useMemo(() => users.filter((account) => account.role === 'client'), [users]);
@@ -456,6 +550,33 @@ export default function AdminPanel() {
     }
   }
 
+  async function handleListingFeature(listingId, designer, featured) {
+    try {
+      await adminSetListingFeatured(listingId, featured);
+      notify(featured ? `“${designer.studio}” is featured.` : `“${designer.studio}” is no longer featured.`);
+    } catch (error) {
+      notify(error.message || 'The studio feature state could not be updated.', 'error');
+    }
+  }
+
+  async function handleListingListed(listingId, designer, listed) {
+    try {
+      await adminSetListingListed(listingId, listed);
+      notify(listed ? `“${designer.studio}” is listed.` : `“${designer.studio}” is hidden from public viewing.`);
+    } catch (error) {
+      notify(error.message || 'The studio visibility could not be updated.', 'error');
+    }
+  }
+
+  async function handleDemote(user) {
+    try {
+      await adminDemoteMediator(user.id);
+      notify(`${user.name} is now a client account and their studio is unlisted.`);
+    } catch (error) {
+      notify(error.message || 'The account could not be demoted.', 'error');
+    }
+  }
+
   // ---------- Reports ----------
   const filteredReports = useMemo(
     () => (reportFilter === 'all' ? reports : reports.filter((report) => report.status === reportFilter)),
@@ -471,6 +592,30 @@ export default function AdminPanel() {
     }),
     [reports],
   );
+
+  const filteredReviews = useMemo(
+    () => (reviewFilter === 'all' ? reviews : reviews.filter((review) => review.status === reviewFilter)),
+    [reviews, reviewFilter],
+  );
+
+  async function handleReviewStatus(review, status) {
+    try {
+      await adminSetReviewStatus(review.id, status);
+      const labels = { pending: 'Pending moderation', published: 'Published', hidden: 'Hidden' };
+      notify(`“${review.title}” is now ${labels[status]}.`);
+    } catch (error) {
+      notify(error.message || 'The review status could not be updated.', 'error');
+    }
+  }
+
+  async function handleDeleteReview(review) {
+    try {
+      await adminDeleteReview(review.id);
+      notify(`The review “${review.title}” has been deleted.`);
+    } catch (error) {
+      notify(error.message || 'The review could not be deleted.', 'error');
+    }
+  }
 
   async function handleResolveReport(reportId, resolution, note) {
     await adminResolveReport(reportId, resolution, note);
@@ -490,6 +635,19 @@ export default function AdminPanel() {
       return review ? `/designers/${review.designerId}#reviews` : null;
     }
     return null;
+  }
+
+  function exportUsersCsv() {
+    const columns = ['id', 'name', 'email', 'role', 'status', 'city'];
+    const rows = users.map((account) => ({
+      id: account.id,
+      name: account.name,
+      email: account.email,
+      role: account.role,
+      status: account.status,
+      city: account.city || '',
+    }));
+    downloadCsv('vastu-users.csv', rows, columns);
   }
 
   return (
@@ -522,6 +680,13 @@ export default function AdminPanel() {
                   <ShieldAlert size={12} strokeWidth={1.7} aria-hidden="true" />
                   Administrator
                 </span>
+                <button
+                  type="button"
+                  onClick={exportUsersCsv}
+                  className="btn btn-outline btn-sm mt-4"
+                >
+                  <span className="relative z-10">Export users CSV</span>
+                </button>
               </div>
             </div>
           </div>
@@ -722,6 +887,11 @@ export default function AdminPanel() {
                         </li>
                       ))}
                     </ul>
+                  </div>
+
+                  {/* Page visits */}
+                  <div className="lg:col-span-7">
+                    <SiteVisitChart visits={siteVisits} />
                   </div>
 
                   {/* Open reports */}
@@ -963,6 +1133,15 @@ export default function AdminPanel() {
                                       <span className="font-sans text-[10.5px] italic text-ink-muted">Manage from another admin</span>
                                     ) : (
                                       <>
+                                        {account.role === 'mediator' && account.status === 'active' && (
+                                            <button
+                                              type="button"
+                                              onClick={() => handleDemote(account)}
+                                              className="inline-flex items-center gap-1.5 border border-line px-3 py-2 font-sans text-[9px] font-semibold uppercase tracking-editorial text-ink-muted transition-colors hover:border-clay hover:text-clay-deep"
+                                            >
+                                              Demote
+                                            </button>
+                                          )}
                                         {account.role === 'client' && account.status === 'active' && (
                                           <button
                                             type="button"
@@ -1164,6 +1343,134 @@ export default function AdminPanel() {
                 </motion.div>
               )}
 
+              {/* Studio visibility and feature controls */}
+              <div className="mt-8 border border-line bg-stone-50 p-5 sm:p-7">
+                <PanelHeading
+                  eyebrow="Studio controls"
+                  title="Featured studios"
+                  description="Feature practices for the Home section, and list or unlist them from public viewing."
+                />
+                <div className="mt-6 space-y-3">
+                  {designers.map((designer) => (
+                    <div key={designer.id} className="flex flex-wrap items-center justify-between gap-3 border border-line px-4 py-3">
+                      <div className="min-w-0">
+                        <p className="font-sans text-[13px] font-semibold text-ink">{designer.studio}</p>
+                        <p className="font-sans text-[10.5px] text-ink-muted">
+                          {designer.city || '—'} · {designer.listed ? 'Listed' : 'Unlisted'}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleListingFeature(designer.id, designer, !designer.featured)}
+                          className="border border-line px-3 py-2 font-sans text-[9px] font-semibold uppercase tracking-editorial text-ink transition-colors hover:border-ink hover:bg-ink hover:text-stone-50"
+                        >
+                          {designer.featured ? 'Unfeature' : 'Feature'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleListingListed(designer.id, designer, !designer.listed)}
+                          className="border border-line px-3 py-2 font-sans text-[9px] font-semibold uppercase tracking-editorial text-ink-muted transition-colors hover:border-clay hover:text-clay-deep"
+                        >
+                          {designer.listed ? 'Unlist' : 'List'}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* ================= REVIEWS ================= */}
+              {tab === 'reviews' && (
+                <motion.div
+                  key="reviews"
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  transition={{ duration: 0.4, ease: EASE_EDITORIAL }}
+                >
+                  <PanelHeading
+                    eyebrow="Review moderation"
+                    title="Client reviews"
+                    description="New reviews start as pending. Publish them to the guest book, or hide and remove them."
+                  >
+                    <div className="flex shrink-0 flex-wrap gap-1.5" role="group" aria-label="Filter reviews">
+                      {[
+                        { id: 'all', label: 'All' },
+                        { id: 'pending', label: 'Pending' },
+                        { id: 'published', label: 'Published' },
+                        { id: 'hidden', label: 'Hidden' },
+                      ].map((item) => {
+                        const active = reviewFilter === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => setReviewFilter(item.id)}
+                            aria-pressed={active}
+                            className={`border px-3 py-2 font-sans text-[9px] font-semibold uppercase tracking-editorial transition-colors duration-300 ${
+                              active ? 'border-ink bg-ink text-stone-50' : 'border-line bg-stone-50 text-ink-muted hover:border-ink hover:text-ink'
+                            }`}
+                          >
+                            {item.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </PanelHeading>
+                  <p className="mt-4 font-sans text-[11.5px] text-ink-muted" aria-live="polite">
+                    Showing <span className="font-semibold text-ink">{filteredReviews.length}</span> of {reviews.length} reviews
+                  </p>
+                  {filteredReviews.length === 0 ? (
+                    <div className="mt-6 border border-dashed border-stone-300 px-5 py-8 text-center">
+                      <p className="font-display text-[24px] leading-tight text-ink">No reviews in this view.</p>
+                    </div>
+                  ) : (
+                    <div className="mt-4 space-y-3">
+                      {filteredReviews.map((review) => {
+                        const studio = designerById.get(review.designerId);
+                        return (
+                          <article key={review.id} className="border border-line bg-stone-50 p-5">
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <p className="font-sans text-[9.5px] font-semibold uppercase tracking-editorial text-clay">
+                                  {studio?.studio || 'Studio'}
+                                </p>
+                                <h3 className="mt-1 font-display text-[26px] font-semibold leading-tight text-ink">
+                                  {review.title}
+                                </h3>
+                                <p className="mt-1 font-sans text-[11px] text-ink-muted">
+                                  {review.clientName} · {review.rating}/5
+                                </p>
+                              </div>
+                              <span className={`badge ${review.status === 'published' ? 'border-[#C9D5CC] bg-[#E9EFEA] text-forest' : review.status === 'pending' ? 'border-[#E4D2BF] bg-[#F6EDE3] text-[#8A4B12]' : 'border-line bg-stone text-ink-muted'}`}>
+                                {review.status === 'published' ? 'Published' : review.status === 'pending' ? 'Pending' : 'Hidden'}
+                              </span>
+                            </div>
+                            <p className="mt-3 font-sans text-[12.5px] leading-relaxed text-ink-muted">{review.body}</p>
+                            <div className="mt-4 flex flex-wrap gap-2">
+                              {review.status !== 'published' && (
+                                <button type="button" onClick={() => handleReviewStatus(review, 'published')} className="border border-line px-3 py-2 font-sans text-[9px] font-semibold uppercase tracking-editorial text-ink transition-colors hover:border-ink hover:bg-ink hover:text-stone-50">
+                                  Publish
+                                </button>
+                              )}
+                              {review.status !== 'hidden' && (
+                                <button type="button" onClick={() => handleReviewStatus(review, 'hidden')} className="border border-line px-3 py-2 font-sans text-[9px] font-semibold uppercase tracking-editorial text-ink-muted transition-colors hover:border-clay hover:text-clay-deep">
+                                  Hide
+                                </button>
+                              )}
+                              <button type="button" onClick={() => handleDeleteReview(review)} className="border border-line px-3 py-2 font-sans text-[9px] font-semibold uppercase tracking-editorial text-ink-muted transition-colors hover:border-clay hover:text-clay-deep">
+                                Delete
+                              </button>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+                </motion.div>
+              )}
+
               {/* ================= REPORTS ================= */}
               {tab === 'reports' && (
                 <motion.div
@@ -1313,10 +1620,22 @@ export default function AdminPanel() {
                     eyebrow="Audit trail"
                     title="Activity log"
                     description="An append-only record of account, portfolio, inquiry and moderation events, newest first."
-                  />
+                  >
+                    <div className="relative">
+                      <Search size={15} strokeWidth={1.5} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
+                      <input
+                        type="search"
+                        value={activityQuery}
+                        onChange={(event) => setActivityQuery(event.target.value)}
+                        placeholder="Search activity…"
+                        aria-label="Search activity log"
+                        className="field w-full py-3 pl-10 pr-4 sm:w-64"
+                      />
+                    </div>
+                  </PanelHeading>
                   <div className="mt-6 border border-line bg-stone-50">
                     <ol className="divide-y divide-line">
-                      {activityLogs.slice(0, 60).map((log, index) => (
+                      {filteredActivityLogs.slice(0, 60).map((log, index) => (
                         <li key={log.id} className="flex gap-4 px-5 py-4 sm:gap-6 sm:px-7">
                           <span className="w-7 shrink-0 pt-0.5 text-right font-display text-[17px] italic leading-none text-clay">
                             {String(index + 1).padStart(2, '0')}
@@ -1344,7 +1663,7 @@ export default function AdminPanel() {
                     </ol>
                   </div>
                   <p className="mt-4 font-sans text-[11px] text-ink-muted">
-                    Showing the latest {Math.min(activityLogs.length, 60)} of {activityLogs.length} recorded events.
+                    Showing the latest {Math.min(filteredActivityLogs.length, 60)} of {filteredActivityLogs.length} recorded events.
                   </p>
                 </motion.div>
               )}

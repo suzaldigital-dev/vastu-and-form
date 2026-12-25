@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import SmartImage from '../components/SmartImage';
 import Reveal, { RevealLine } from '../components/Reveal';
+import { usePageMeta } from '../lib/usePageMeta';
 import DesignerCard from '../components/DesignerCard';
 import RatingStars from '../components/RatingStars';
 import { useApp } from '../context/AppContext';
@@ -643,7 +644,14 @@ function StandardSection() {
 }
 
 function FeaturedStudios({ designers, projects, reviews }) {
-  const featured = [designers[0], designers[1], designers[2]].filter(Boolean);
+  const listed = designers.filter((designer) => designer.listed !== false);
+  const featured = [...listed]
+    .sort(
+      (a, b) =>
+        Number(Boolean(b.featured)) - Number(Boolean(a.featured)) ||
+        new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime(),
+    )
+    .slice(0, 3);
 
   if (featured.length === 0) {
     return (
@@ -1155,6 +1163,10 @@ function ClosingCTA() {
 }
 
 export default function Home() {
+  usePageMeta(
+    'Vastu & Form — Architecture & Interiors of India',
+    "Vastu & Form is an editorial directory and client-connect portal for India's most considered architects and interior designers.",
+  );
   const { db } = useApp();
   const { designers, projects, reviews, inquiries } = db;
 

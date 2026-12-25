@@ -146,12 +146,23 @@ function AnimatedRoutes() {
 }
 
 export default function App() {
-  const { ready, db } = useApp();
+  const { ready, db, syncError, retrySync } = useApp();
 
   if (!ready || !db) return <LoadingScreen />;
 
   return (
     <div className="flex min-h-screen flex-col bg-stone">
+      {syncError && (
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 border-b border-clay/40 bg-clay-wash px-4 py-3 font-sans text-[12px] leading-relaxed text-clay-deep"
+          role="alert"
+        >
+          <span>Portal data could not be refreshed. Showing the last snapshot.</span>
+          <button type="button" onClick={retrySync} className="border border-clay/40 bg-stone px-3 py-1.5 font-sans text-[10px] font-semibold uppercase tracking-editorial">
+            Retry sync
+          </button>
+        </div>
+      )}
       <a
         href="#main-content"
         className="sr-only z-[10001] bg-ink px-4 py-3 font-sans text-xs uppercase tracking-editorial text-stone-50 focus:not-sr-only focus:fixed focus:left-4 focus:top-4"

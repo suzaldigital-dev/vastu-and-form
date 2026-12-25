@@ -46,6 +46,8 @@ export function listingFromRow(row) {
     budgetMax: numberOr(row.budget_max),
     styles: array(row.styles),
     coverImage: row.cover_image || '',
+    featured: Boolean(row.featured),
+    listed: row.listed === undefined ? true : Boolean(row.listed),
     founded: numberOr(row.founded, new Date().getFullYear()),
     teamSize: numberOr(row.team_size, 1),
     coaReg: row.coa_reg || '',
@@ -78,6 +80,8 @@ export function listingToRow(designer) {
     budget_max: numberOr(designer.budgetMax),
     styles: array(designer.styles),
     cover_image: designer.coverImage || '',
+    featured: Boolean(designer.featured),
+    listed: designer.listed === undefined ? true : Boolean(designer.listed),
     founded: numberOr(designer.founded, new Date().getFullYear()),
     team_size: numberOr(designer.teamSize, 1),
     coa_reg: designer.coaReg || '',
@@ -89,6 +93,34 @@ export function listingToRow(designer) {
     popularity: numberOr(designer.popularity),
     created_at: designer.createdAt || new Date().toISOString(),
     updated_at: designer.updatedAt || new Date().toISOString(),
+  };
+}
+
+export function inquiryReadFromRow(row) {
+  if (!row) return null;
+  return {
+    inquiryId: row.inquiry_id,
+    userId: row.user_id,
+    lastReadAt: row.last_read_at || null,
+  };
+}
+
+export function consultationFromRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    designerId: row.designer_id,
+    clientId: row.client_id,
+    clientName: row.client_name || '',
+    clientEmail: row.client_email || '',
+    clientPhone: row.client_phone || '',
+    preferredDate: row.preferred_date || '',
+    preferredSlot: row.preferred_slot || '',
+    mode: row.mode || 'In-person',
+    notes: row.notes || '',
+    status: row.status || 'Requested',
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
   };
 }
 
@@ -275,7 +307,7 @@ export function siteVisitFromRow(row) {
 }
 
 export function snapshotFromRows(rows) {
-  const { users = [], listings = [], projects = [], reviews = [], inquiries = [], reports = [], activityLogs = [], siteVisits = [] } = rows;
+  const { users = [], listings = [], projects = [], reviews = [], inquiries = [], reports = [], activityLogs = [], siteVisits = [], inquiryReads = [], consultations = [] } = rows;
   return {
     version: 2,
     users: users.map(userFromRow),
@@ -286,6 +318,8 @@ export function snapshotFromRows(rows) {
     reports: reports.map(reportFromRow),
     activityLogs: activityLogs.map(activityLogFromRow),
     siteVisits: siteVisits.map(siteVisitFromRow),
+    inquiryReads: array(inquiryReads).map(inquiryReadFromRow),
+    consultations: array(consultations).map(consultationFromRow),
   };
 }
 
@@ -299,4 +333,6 @@ export const EMPTY_DATABASE = Object.freeze({
   reports: [],
   activityLogs: [],
   siteVisits: [],
+  inquiryReads: [],
+  consultations: [],
 });
