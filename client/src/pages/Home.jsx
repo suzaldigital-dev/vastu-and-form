@@ -249,7 +249,7 @@ function HeroSearch() {
   );
 }
 
-function Hero({ designers, projects, reviews, inquiries }) {
+function Hero({ designers, projects, reviews }) {
   const heroRef = useRef(null);
   const { scrollYProgress } = useScroll({ target: heroRef, offset: ['start start', 'end start'] });
   const imageY = useTransform(scrollYProgress, [0, 1], ['0%', '9%']);
@@ -382,14 +382,6 @@ function Hero({ designers, projects, reviews, inquiries }) {
                 </dt>
                 <dd className="mt-1 font-display text-[24px] font-semibold leading-none text-ink">
                   {String(projects.length).padStart(2, '0')}
-                </dd>
-              </div>
-              <div>
-                <dt className="font-sans text-[8.5px] font-semibold uppercase tracking-editorial text-ink-muted">
-                  Briefs
-                </dt>
-                <dd className="mt-1 font-display text-[24px] font-semibold leading-none text-ink">
-                  {String(inquiries.length).padStart(2, '0')}
                 </dd>
               </div>
             </dl>
@@ -735,7 +727,7 @@ function FeaturedStudios({ designers, projects, reviews }) {
           </Reveal>
           <Reveal delay={0.1} className="shrink-0 sm:pb-2">
             <Link to="/designers" className="editorial-link font-sans text-[11px] font-semibold uppercase tracking-editorial text-ink">
-              View all {designers.length} studios
+              View all {designers.length} {designers.length === 1 ? 'studio' : 'studios'}
               <ArrowUpRight size={15} strokeWidth={1.6} aria-hidden="true" />
             </Link>
           </Reveal>
@@ -1168,11 +1160,11 @@ export default function Home() {
     "Vastu & Form is an editorial directory and client-connect portal for India's most considered architects and interior designers.",
   );
   const { db } = useApp();
-  const { designers, projects, reviews, inquiries } = db;
+  const { designers, projects, reviews } = db;
 
   return (
     <>
-      <Hero designers={designers} projects={projects} reviews={reviews} inquiries={inquiries} />
+      <Hero designers={designers} projects={projects} reviews={reviews} />
       <Ticker />
       <StandardSection />
       <FeaturedStudios designers={designers} projects={projects} reviews={reviews} />
